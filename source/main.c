@@ -228,6 +228,11 @@ static bool build_certstore(Buf *trusted, Buf *fps) {
     bool ok = read_file("certstore:/ssl_TrustedCerts.bdf", &t0);
     bool have_fps = read_file("certstore:/ssl_CaFingerprints.bdf", &f0);
     romfsUnmount("certstore");
+    // With an override in CS_DIR, Atmosphere served it through LayeredFS and keeps that folder's
+    // romfs_metadata.bin open until it frees the unused storage, up to ~1 s later (its fs.mitm
+    // finalizer runs every 500 ms). Until then the folder cannot be moved or emptied.
+    if (exists(CS_DIR))
+        svcSleepThread(2000000000ULL);
     int added;
     if (ok)
         trusted->data = bdf_add_ca(t0.data, t0.len, LANTERNA_CA_DER, sizeof LANTERNA_CA_DER,
@@ -249,7 +254,9 @@ static bool build_certstore(Buf *trusted, Buf *fps) {
 static bool move(const char *from, const char *to) {
     if (rename(from, to) == 0)
         return true;
-    say("\nNo se pudo mover %s -> %s (%s).\n", from, to, strerror(errno));
+    Result rc = fsdevGetLastResult(); // libnx calls most FS errors "I/O error": show the real one
+    say("\nNo se pudo mover %s -> %s (%s, %04u-%04u).\n", from, to, strerror(errno),
+        2000 + R_MODULE(rc), R_DESCRIPTION(rc));
     return false;
 }
 
@@ -282,25 +289,22 @@ static bool remove_known_certstore(void) {
         remove(path);
     }
     rmdir(CS_ROMFS);
+    remove(CS_DIR "/romfs_metadata.bin"); // Atmosphere's cache of that override, rebuilt when needed
     return rmdir(CS_DIR) == 0; // fails if something else lives there: then it is left alone
 }
 
-// What was there before goes to the backup. Hosts files that already send names to Lanterna (the
-// old manual kit, or one set up by hand) are dropped instead, so that "volver" really ends in
-// Nintendo mode. All or nothing: on a failure the moves are undone (see activate).
+// What was there before goes to the backup, and nothing is deleted: on a failure the moves are
+// undone (see activate) and every hosts file is as it was. A hosts file that already sends names to
+// Lanterna (the old manual kit, or one set up by hand) stays out of the backup and is overwritten
+// once the backup is done, so that "volver" really ends in Nintendo mode.
 static bool back_up(const char *target, bool emummc) {
     char path[512], dest[512];
     n_moved = 0;
     mkdir_ok(BACKUP);
     mkdir_ok(BACKUP_HOSTS);
-    for (size_t i = 0; i < sizeof HOSTS_NAMES / sizeof *HOSTS_NAMES; i++) {
-        snprintf(path, sizeof path, HOSTS_DIR "/%s", HOSTS_NAMES[i]);
-        if (points_to_lanterna(path))
-            remove(path); // Atmosphere writes a fresh default.txt itself if it is missing
-    }
     snprintf(path, sizeof path, HOSTS_DIR "/%s", target);
     snprintf(dest, sizeof dest, BACKUP_HOSTS "/%s", target);
-    if (exists(path) && !move_logged(path, dest))
+    if (exists(path) && !points_to_lanterna(path) && !move_logged(path, dest))
         return false;
     if (emummc) { // emummc_XXXX.txt files win over emummc.txt
         DIR *d = opendir(HOSTS_DIR);

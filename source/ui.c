@@ -58,8 +58,10 @@ static int width(int face, int size, const char *s) {
     return w;
 }
 
-// Draws s with its top-left corner at (x, y), breaking lines at wrap pixels when wrap > 0.
-static SDL_Point text(int face, int size, int color, const char *s, int x, int y, int wrap) {
+// Draws s with its top-left corner at (x, y), breaking lines at wrap pixels when wrap > 0. Text
+// taller than max_h keeps only its last whole lines: the end of a long log is what matters.
+static SDL_Point text_tail(int face, int size, int color, const char *s, int x, int y, int wrap,
+                           int max_h) {
     SDL_Point drawn = {0, 0};
     TTF_Font *f = font(face, size);
     if (!f || !s || !*s)
@@ -68,12 +70,19 @@ static SDL_Point text(int face, int size, int color, const char *s, int x, int y
                                : TTF_RenderUTF8_Blended(f, s, rgb(color));
     SDL_Texture *t = su ? SDL_CreateTextureFromSurface(R, su) : NULL;
     if (t) {
-        drawn = (SDL_Point){su->w, su->h};
-        SDL_RenderCopy(R, t, NULL, &(SDL_Rect){x, y, su->w, su->h});
+        int skip = TTF_FontLineSkip(f), top = su->h > max_h ? su->h - max_h : 0;
+        top = SDL_min((top + skip - 1) / skip * skip, su->h); // start on a line
+        drawn = (SDL_Point){su->w, su->h - top};
+        SDL_RenderCopy(R, t, &(SDL_Rect){0, top, su->w, drawn.y},
+                       &(SDL_Rect){x, y, su->w, drawn.y});
         SDL_DestroyTexture(t);
     }
     SDL_FreeSurface(su);
     return drawn;
+}
+
+static SDL_Point text(int face, int size, int color, const char *s, int x, int y, int wrap) {
+    return text_tail(face, size, color, s, x, y, wrap, 1 << 20);
 }
 
 // A white disc of radius r with a soft edge, tinted when drawn.
@@ -262,7 +271,7 @@ void ui_show(const Panel *p) {
     y += 188;
     y += pill(x, y, tag) + 10;
     y += text(BOLD, 44, TEXT, title, x, y, 528).y + 10;
-    y += text(REGULAR, 19, SOFT, body, x, y, 528).y + 20;
+    y += text_tail(REGULAR, 19, SOFT, body, x, y, 528, 104 + 516 - 12 - y).y + 20;
     if (on && !p->busy && !p->failed) {
         static const char *const info[2][2] = {{"Servidor", SERVER_IP},
                                                {"Respaldo", "switch/preterna/respaldo"}};
