@@ -15,6 +15,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: CertStore editor matches build-certstore.py
         run: cc -std=c11 -Wall -Wextra -Werror -o test_certstore test/test_certstore.c source/certstore.c && ./test_certstore
+      - name: Hosts file starts with the never-Nintendo line
+        run: cc -std=c11 -Wall -Wextra -Werror -o test_hosts test/test_hosts.c source/hosts.c && ./test_hosts
 
   build:
     needs: test
@@ -22,8 +24,8 @@ jobs:
     container: devkitpro/devkita64:latest
     steps:
       - uses: actions/checkout@v4
-      - name: Portlibs (curl, zlib)
-        run: dkp-pacman -S --needed --noconfirm switch-curl switch-zlib
+      - name: Portlibs (curl, zlib, SDL2, SDL2_ttf)
+        run: dkp-pacman -S --needed --noconfirm switch-curl switch-zlib switch-sdl2 switch-sdl2_ttf
       - name: Build preterna.nro
         run: make -j"$(nproc)"
       - uses: actions/upload-artifact@v4

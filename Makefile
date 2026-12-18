@@ -39,8 +39,8 @@ include $(DEVKITPRO)/libnx/switch_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	preterna
 APP_TITLE	:=	Preterna
-APP_AUTHOR	:=	SagazArias
-APP_VERSION	:=	1.0.0
+APP_AUTHOR	:=	SauljuasjuasXD y SagazArias
+APP_VERSION	:=	1.1.0
 BUILD		:=	build
 SOURCES		:=	source
 DATA		:=	data
@@ -62,7 +62,7 @@ CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lcurl -lz -lnx
+LIBS	:= $(shell $(PORTLIBS)/bin/aarch64-none-elf-pkg-config --static --libs SDL2_ttf sdl2 libcurl) -lm -lnx
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing
@@ -215,6 +215,15 @@ $(OFILES_SRC)	: $(HFILES_BIN)
 #---------------------------------------------------------------------------------
 %.bin.o	%_bin.h :	%.bin
 #---------------------------------------------------------------------------------
+	@echo $(notdir $<)
+	@$(bin2o)
+
+# Fonts and pictures (data/) go into the .nro as they are.
+%.ttf.o	%_ttf.h :	%.ttf
+	@echo $(notdir $<)
+	@$(bin2o)
+
+%.rgba.o	%_rgba.h :	%.rgba
 	@echo $(notdir $<)
 	@$(bin2o)
 

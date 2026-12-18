@@ -2,30 +2,45 @@
 //
 // Lanterna mode is two things on the SD, both read by Atmosphere when the console boots:
 //   1. atmosphere/hosts/<emummc|sysmmc>.txt: Nintendo's server names point to Lanterna's server.
-//      Downloaded from the server itself, over TLS checked against the Lanterna CA only.
+//      Downloaded from the server itself, over TLS checked against the Lanterna CA only, after
+//      a first line that keeps every other Nintendo name inside the console (hosts.h).
 //   2. atmosphere/contents/0100000000000800/romfs/: this console's own CA store plus the
 //      Lanterna CA. Built here from the console's own system data, so no Nintendo file is
 //      ever downloaded or shared, and certificate checking stays on.
 // Whatever was there before is moved to sdmc:/switch/preterna/respaldo and put back by "volver".
-// On-screen text has no accents: the libnx console font only has ASCII.
+// Atmosphere may not hand that CA store to the ssl module, so in Lanterna mode the app asks the
+// ssl module itself whether it trusts the server (check_trust).
+#include <arpa/inet.h>
 #include <curl/curl.h>
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <switch.h>
 #include <unistd.h>
 
+#include "bold_ttf.h"
 #include "ca_lanterna.h"
 #include "certstore.h"
+#include "farol_off_rgba.h"
+#include "farol_on_rgba.h"
+#include "hosts.h"
+#include "marca_rgba.h"
+#include "preterna.h"
+#include "regular_ttf.h"
+#include "semibold_ttf.h"
+#include "ui.h"
 
-#define VERSION "1.0.0"
-#define SERVER_IP "57.156.67.83"
 #define HOSTS_URL "https://api.lanterna.test/switch/hosts.txt"
-#define PAGE_URL "https://" SERVER_IP "/"
+#define CHECK_HOST "dauth-lp1.ndas.srv.nintendo.net" // every online session starts here
 
 #define BASE "sdmc:/switch/preterna"
 #define STATE BASE "/activo.txt" // exists = Lanterna mode; holds the hosts file name we wrote
@@ -49,12 +64,16 @@ typedef struct {
     size_t len;
 } Buf;
 
+static Panel panel;        // what the screen shows (ui.h)
+static char log_buf[4096]; // what the running action has said so far
+
 static void say(const char *fmt, ...) {
+    size_t n = strlen(log_buf);
     va_list ap;
     va_start(ap, fmt);
-    vprintf(fmt, ap);
+    vsnprintf(log_buf + n, sizeof log_buf - n, fmt, ap);
     va_end(ap);
-    consoleUpdate(NULL);
+    ui_show(&panel);
 }
 
 static bool exists(const char *path) {
@@ -89,11 +108,11 @@ static bool write_file(const char *path, const void *data, size_t len) {
     return (fclose(f) == 0) && ok;
 }
 
-static bool same_content(const char *path, const Buf *want) {
+static bool points_to_lanterna(const char *path) {
     Buf b = {0};
-    bool same = read_file(path, &b) && b.len == want->len && memcmp(b.data, want->data, b.len) == 0;
+    bool yes = read_file(path, &b) && hosts_points_to((const char *)b.data, b.len, SERVER_IP);
     free(b.data);
-    return same;
+    return yes;
 }
 
 // The hosts file Atmosphere reads in the mode running now (dnsmitm_host_redirection.cpp).
@@ -154,6 +173,7 @@ static bool hosts_look_right(const Buf *b) {
     return true;
 }
 
+// The server's list, with the never-Nintendo floor before it (hosts_compose).
 static bool download_hosts(Buf *out) {
     if (!write_file(CA_FILE, LANTERNA_CA_PEM, sizeof LANTERNA_CA_PEM - 1)) {
         say("FALLO\nNo se pudo escribir %s.\n", CA_FILE);
@@ -164,6 +184,7 @@ static bool download_hosts(Buf *out) {
         say("FALLO\nNo se pudo iniciar la descarga.\n");
         return false;
     }
+    Buf list = {0};
     struct curl_slist *resolve = curl_slist_append(NULL, "api.lanterna.test:443:" SERVER_IP);
     curl_easy_setopt(c, CURLOPT_URL, HOSTS_URL);
     curl_easy_setopt(c, CURLOPT_RESOLVE, resolve);
@@ -175,22 +196,25 @@ static bool download_hosts(Buf *out) {
     curl_easy_setopt(c, CURLOPT_TIMEOUT, 30L);
     curl_easy_setopt(c, CURLOPT_USERAGENT, "preterna/" VERSION);
     curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, collect);
-    curl_easy_setopt(c, CURLOPT_WRITEDATA, out);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &list);
     CURLcode r = curl_easy_perform(c);
     curl_slist_free_all(resolve);
     curl_easy_cleanup(c);
-    if (r != CURLE_OK) {
-        say("FALLO\n%s\n\nRevisa que la consola tenga internet y que creaste tu cuenta (o\n"
-            "autorizaste tu IP) en " PAGE_URL " desde esta misma red:\n"
-            "el servidor solo atiende IPs autorizadas.\n",
+    bool ok = false;
+    if (r != CURLE_OK)
+        say("FALLO\n%s\n\nRevisa que la consola tenga internet y que creaste tu cuenta (o "
+            "autorizaste tu IP) en " PAGE_URL " desde esta misma red: el servidor solo atiende "
+            "IPs autorizadas.\n",
             curl_easy_strerror(r));
-        return false;
-    }
-    if (!hosts_look_right(out)) {
-        say("FALLO\nLo que llego del servidor no parece una lista de hosts. No se cambio nada.\n");
-        return false;
-    }
-    return true;
+    else if (!hosts_look_right(&list))
+        say("FALLO\nLo que llegó del servidor no parece una lista de hosts. No se cambió nada.\n");
+    else if (!(out->data = (unsigned char *)hosts_compose((const char *)list.data, list.len,
+                                                          &out->len)))
+        say("FALLO\nNo hay memoria para la lista de servidores.\n");
+    else
+        ok = true;
+    free(list.data);
+    return ok;
 }
 
 // This console's own CA store, plus the Lanterna CA (and its EV fingerprint, if the file exists).
@@ -216,7 +240,7 @@ static bool build_certstore(Buf *trusted, Buf *fps) {
     free(t0.data);
     free(f0.data);
     if (!trusted->data || (have_fps && !fps->data)) {
-        say("FALLO\nNo se pudo leer o entender el CertStore de esta consola. No se cambio nada.\n");
+        say("FALLO\nNo se pudo leer o entender el CertStore de esta consola. No se cambió nada.\n");
         return false;
     }
     return true;
@@ -261,17 +285,17 @@ static bool remove_known_certstore(void) {
     return rmdir(CS_DIR) == 0; // fails if something else lives there: then it is left alone
 }
 
-// What was there before goes to the backup. Files that already are Lanterna's (the old manual
-// kit) are dropped instead, so that "volver" really ends in Nintendo mode. All or nothing: on a
-// failure the moves are undone (see activate).
-static bool back_up(const char *target, bool emummc, const Buf *hosts) {
+// What was there before goes to the backup. Hosts files that already send names to Lanterna (the
+// old manual kit, or one set up by hand) are dropped instead, so that "volver" really ends in
+// Nintendo mode. All or nothing: on a failure the moves are undone (see activate).
+static bool back_up(const char *target, bool emummc) {
     char path[512], dest[512];
     n_moved = 0;
     mkdir_ok(BACKUP);
     mkdir_ok(BACKUP_HOSTS);
     for (size_t i = 0; i < sizeof HOSTS_NAMES / sizeof *HOSTS_NAMES; i++) {
         snprintf(path, sizeof path, HOSTS_DIR "/%s", HOSTS_NAMES[i]);
-        if (same_content(path, hosts))
+        if (points_to_lanterna(path))
             remove(path); // Atmosphere writes a fresh default.txt itself if it is missing
     }
     snprintf(path, sizeof path, HOSTS_DIR "/%s", target);
@@ -305,9 +329,9 @@ static bool back_up(const char *target, bool emummc, const Buf *hosts) {
     return move_logged(CS_DIR, CS_BACKUP);
 }
 
-static void activate(void) {
+static bool activate(void) {
     char target_buf[32];
-    bool emummc = false;
+    bool emummc = false, ok = false;
     const char *target = hosts_target(&emummc);
     bool active = read_state(target_buf, sizeof target_buf);
     Buf hosts = {0}, trusted = {0}, fps = {0};
@@ -321,30 +345,31 @@ static void activate(void) {
     say("OK\n");
     if (active) { // already Lanterna: just refresh the hosts file we own
         snprintf(path, sizeof path, HOSTS_DIR "/%s", target_buf);
-        if (write_file(path, hosts.data, hosts.len))
-            say("\nListo: lista de servidores actualizada. Reinicia la consola.\n");
+        ok = write_file(path, hosts.data, hosts.len);
+        if (ok)
+            say("\nListo: lista de servidores actualizada.\n");
         else
             say("\nNo se pudo escribir %s.\n", path);
         goto out;
     }
     if (exists(BACKUP)) {
-        say("\nYa hay un respaldo anterior en %s.\nRevisalo antes de seguir. No se cambio nada.\n",
+        say("\nYa hay un respaldo anterior en %s.\nRevísalo antes de seguir. No se cambió nada.\n",
             BACKUP);
         goto out;
     }
 
-    say("2. Preparando el almacen de certificados de esta consola... ");
+    say("2. Preparando el almacén de certificados de esta consola... ");
     if (!build_certstore(&trusted, &fps))
         goto out;
     say("OK\n");
 
-    say("3. Guardando tu configuracion actual en %s... ", BACKUP);
+    say("3. Guardando tu configuración actual en %s... ", BACKUP);
     mkdir_ok("sdmc:/atmosphere");
     mkdir_ok(HOSTS_DIR);
     mkdir_ok("sdmc:/atmosphere/contents");
-    if (!back_up(target, emummc, &hosts)) {
+    if (!back_up(target, emummc)) {
         undo_moves();
-        say("Se deshizo lo movido. No se activo nada.\n");
+        say("Se deshizo lo movido. No se activó nada.\n");
         goto out;
     }
     say("OK\n");
@@ -355,7 +380,7 @@ static void activate(void) {
     mkdir_ok(CS_DIR);
     mkdir_ok(CS_ROMFS);
     snprintf(path, sizeof path, HOSTS_DIR "/%s", target);
-    bool ok = write_file(path, hosts.data, hosts.len);
+    ok = write_file(path, hosts.data, hosts.len);
     for (size_t i = 0; ok && i < 2; i++) { // both TrustedCerts names
         snprintf(path, sizeof path, CS_ROMFS "/%s", CS_FILES[i]);
         ok = write_file(path, trusted.data, trusted.len);
@@ -368,21 +393,19 @@ static void activate(void) {
         say("FALLO\nNo se pudo escribir %s. Pulsa Y para dejar todo como estaba.\n", path);
         goto out;
     }
-    say("OK\n\nListo: MODO LANTERNA activado (atmosphere/hosts/%s).\n"
-        "Reinicia la consola para que se aplique.\n",
-        target);
+    say("OK\n\nListo: modo Lanterna activado (atmosphere/hosts/%s).\n", target);
 out:
     free(hosts.data);
     free(trusted.data);
     free(fps.data);
+    return ok;
 }
 
-static void deactivate(void) {
+static bool deactivate(void) {
     char target[32], path[512], from[512];
     if (!read_state(target, sizeof target)) {
-        say("Esta consola no esta en modo Lanterna (segun esta app). No se cambio nada.\n"
-            "Si pusiste los archivos a mano, sigue 'Volver a como estaba' de esa guia.\n");
-        return;
+        say("Esta consola no está en modo Lanterna (según esta app). No se cambió nada.\n");
+        return false;
     }
     bool ok = true;
     say("1. Quitando la lista de servidores de Lanterna... ");
@@ -399,7 +422,7 @@ static void deactivate(void) {
         snprintf(from, sizeof from, BACKUP_HOSTS "/%s", e->d_name);
         snprintf(path, sizeof path, HOSTS_DIR "/%s", e->d_name);
         if (exists(path)) {
-            say("\nNo se restauro %s: ya hay otro con ese nombre.\n", path);
+            say("\nNo se restauró %s: ya hay otro con ese nombre.\n", path);
             ok = false;
         } else if (!move(from, path)) {
             ok = false;
@@ -407,12 +430,19 @@ static void deactivate(void) {
     }
     if (d)
         closedir(d);
+    snprintf(path, sizeof path, HOSTS_DIR "/%s", target);
+    // Nothing of yours to put back: with Atmosphere this console still never talks to Nintendo.
+    if (ok && !exists(path) &&
+        !write_file(path, HOSTS_NINTENDO_BLOCKED, sizeof HOSTS_NINTENDO_BLOCKED - 1)) {
+        say("\nNo se pudo escribir %s.\n", path);
+        ok = false;
+    }
     if (ok)
         say("OK\n");
 
-    say("2. Quitando la CA de Lanterna del almacen de certificados... ");
+    say("2. Quitando la CA de Lanterna del almacén de certificados... ");
     if (exists(CS_DIR) && !remove_known_certstore()) {
-        say("\n%s tiene otros archivos; no se toco.\n", CS_DIR);
+        say("\n%s tiene otros archivos; no se tocó.\n", CS_DIR);
         ok = false;
     } else if (exists(CS_BACKUP) && !move(CS_BACKUP, CS_DIR)) {
         ok = false;
@@ -422,60 +452,199 @@ static void deactivate(void) {
 
     if (!ok) {
         say("\nQuedaron cosas sin restaurar (ver arriba). Tu respaldo sigue en %s.\n", BACKUP);
-        return;
+        return false;
     }
     remove(STATE);
     rmdir(BACKUP_HOSTS);
     rmdir(BACKUP);
-    say("\nListo: MODO NINTENDO. Reinicia la consola para que se aplique.\n");
+    say("\nListo: modo Nintendo.\n");
+    return true;
 }
 
-static void menu(void) {
+static char code[16]; // "2123-0207": how the console shows a Result
+
+static void set_code(Result rc) {
+    snprintf(code, sizeof code, "%04u-%04u", 2000 + R_MODULE(rc), R_DESCRIPTION(rc));
+    panel.code = code;
+}
+
+// Asks this console's own ssl module, the one games and accounts use, to check the server's
+// certificate the way they do. That decides whether Lanterna works here, whatever made this
+// console trust the Lanterna CA (or not).
+static Check check_trust(void) {
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(443)};
+    struct timeval wait = {.tv_sec = 8};
+    int fd = socket(AF_INET, SOCK_STREAM, 0), err = 1;
+    socklen_t len = sizeof err;
+    struct pollfd p = {.fd = fd, .events = POLLOUT};
+    inet_pton(AF_INET, SERVER_IP, &addr.sin_addr);
+    fcntl(fd, F_SETFL, O_NONBLOCK); // connect with a time limit
+    bool up = fd >= 0 &&
+              (connect(fd, (struct sockaddr *)&addr, sizeof addr) == 0 || errno == EINPROGRESS) &&
+              poll(&p, 1, 8000) == 1 && getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 &&
+              err == 0;
+    Check result = CHECK_NO_SERVER;
+    panel.code = NULL;
+    if (up) {
+        fcntl(fd, F_SETFL, 0);
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &wait, sizeof wait);
+        Result rc = sslInitialize(1);
+        if (R_SUCCEEDED(rc)) {
+            SslContext ctx;
+            rc = sslCreateContext(&ctx, SslVersion_Auto);
+            if (R_SUCCEEDED(rc)) {
+                SslConnection conn;
+                rc = sslContextCreateConnection(&ctx, &conn);
+                if (R_SUCCEEDED(rc)) {
+                    int out = -1;
+                    // The socket stays ours and is closed once, below.
+                    rc = sslConnectionSetOption(&conn, SslOptionType_DoNotCloseSocket, true);
+                    if (R_SUCCEEDED(rc) &&
+                        (out = socketSslConnectionSetSocketDescriptor(&conn, fd)) == -1 &&
+                        errno != ENOENT)
+                        rc = MAKERESULT(Module_Libnx, LibnxError_BadInput);
+                    if (R_SUCCEEDED(rc))
+                        rc = sslConnectionSetHostName(&conn, CHECK_HOST, strlen(CHECK_HOST));
+                    if (R_SUCCEEDED(rc))
+                        rc = sslConnectionDoHandshake(&conn, NULL, NULL, NULL, 0);
+                    Result verify = R_FAILED(rc) ? sslConnectionGetVerifyCertError(&conn) : 0;
+                    if (R_SUCCEEDED(rc)) {
+                        result = CHECK_OK;
+                    } else if (R_FAILED(verify)) {
+                        result = CHECK_UNTRUSTED;
+                        rc = verify;
+                    }
+                    if (out >= 0)
+                        close(out);
+                    sslConnectionClose(&conn);
+                }
+                sslContextClose(&ctx);
+            }
+            sslExit();
+        }
+        if (R_FAILED(rc))
+            set_code(rc);
+    }
+    if (fd >= 0)
+        close(fd);
+    return result;
+}
+
+static void run_check(void) {
+    panel.check = CHECK_PENDING;
+    ui_show(&panel);
+    panel.check = check_trust();
+    ui_show(&panel);
+}
+
+static void read_mode(void) {
     char name[32];
-    bool emummc = false;
-    hosts_target(&emummc);
-    bool active = read_state(name, sizeof name);
-    say("\n======================================================\n"
-        " Preterna " VERSION "  -  modo de red de esta consola\n"
-        "======================================================\n"
-        " Estado:   %s\n"
-        " Arranque: %s\n\n"
-        " A  %s\n"
-        " Y  Volver a modo Nintendo (deja todo como estaba)\n"
-        " +  Salir\n\n"
-        " Antes de activar, crea tu cuenta en " PAGE_URL "\n"
-        " desde esta misma red. Los cambios se aplican al reiniciar.\n",
-        active ? "MODO LANTERNA" : "MODO NINTENDO", emummc ? "emuMMC" : "sysMMC",
-        active ? "Actualizar la lista de servidores" : "Activar modo Lanterna");
+    hosts_target(&panel.emummc);
+    panel.active = read_state(name, sizeof name);
+}
+
+// A: switch to Lanterna (or refresh its list). Y: back to Nintendo. Then: restart now?
+static void run(bool lanterna) {
+    bool was_active = panel.active;
+    log_buf[0] = 0;
+    panel.failed = false;
+    panel.done = NULL;
+    panel.busy = !lanterna ? "Volviendo a Nintendo…"
+                 : was_active ? "Actualizando los servidores…"
+                              : "Cambiando a Lanterna…";
+    ui_show(&panel);
+    bool ok = lanterna ? activate() : deactivate();
+    panel.busy = NULL;
+    read_mode();
+    if (ok) {
+        panel.done = !lanterna ? "Modo Nintendo restaurado"
+                     : was_active ? "Servidores actualizados"
+                                  : "Modo Lanterna activado";
+        panel.asking = true;
+    } else {
+        panel.failed = true;
+    }
+    ui_show(&panel);
+}
+
+static void restart_console(void) {
+    Result rc = spsmInitialize();
+    if (R_SUCCEEDED(rc)) {
+        rc = spsmShutdown(true); // the same restart as the power menu's
+        spsmExit();
+    }
+    panel.asking = false;
+    if (R_SUCCEEDED(rc)) {
+        panel.busy = "Reiniciando…";
+    } else {
+        set_code(rc);
+        panel.failed = true;
+        snprintf(log_buf, sizeof log_buf,
+                 "No se pudo reiniciar (%s). Los cambios ya están guardados: reinicia desde el "
+                 "menú de encendido.",
+                 code);
+    }
+    ui_show(&panel);
 }
 
 int main(void) {
-    consoleInit(NULL);
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     PadState pad;
     padInitializeDefault(&pad);
     socketInitializeDefault();
     curl_global_init(CURL_GLOBAL_DEFAULT);
+    Assets assets = {{regular_ttf, regular_ttf_size},       {semibold_ttf, semibold_ttf_size},
+                     {bold_ttf, bold_ttf_size},             {farol_on_rgba, farol_on_rgba_size},
+                     {farol_off_rgba, farol_off_rgba_size}, {marca_rgba, marca_rgba_size}};
+    if (!ui_init(&assets, NULL)) { // no panel: say so on the text console instead of a black screen
+        ui_exit();
+        consoleInit(NULL);
+        printf("Preterna no pudo abrir su pantalla. Pulsa + para salir.\n");
+        while (appletMainLoop()) {
+            padUpdate(&pad);
+            if (padGetButtonsDown(&pad) & HidNpadButton_Plus)
+                break;
+            consoleUpdate(NULL);
+        }
+        consoleExit(NULL);
+        curl_global_cleanup();
+        socketExit();
+        return 0;
+    }
+    panel.log = log_buf;
+    read_mode();
+    ui_show(&panel);
+    if (panel.active)
+        run_check();
 
-    menu();
+    AppletFocusState focus = appletGetFocusState();
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 down = padGetButtonsDown(&pad);
-        if (down & HidNpadButton_Plus)
+        if (panel.asking) {
+            if (down & HidNpadButton_A) {
+                restart_console();
+            } else if (down & HidNpadButton_B) {
+                panel.asking = false;
+                ui_show(&panel);
+            }
+        } else if (down & HidNpadButton_Plus) {
             break;
-        if (down & (HidNpadButton_A | HidNpadButton_Y)) {
-            consoleClear();
-            if (down & HidNpadButton_A)
-                activate();
-            else
-                deactivate();
-            menu();
+        } else if (!panel.busy && (down & HidNpadButton_A)) {
+            run(true);
+        } else if (!panel.busy && panel.active && (down & HidNpadButton_Y)) {
+            run(false);
         }
-        consoleUpdate(NULL);
+        if (appletGetFocusState() != focus) { // back from HOME: draw it again
+            focus = appletGetFocusState();
+            ui_show(&panel);
+        }
+        svcSleepThread(16666667); // look at the buttons ~60 times a second
     }
 
+    ui_exit();
     curl_global_cleanup();
     socketExit();
-    consoleExit(NULL);
     return 0;
 }

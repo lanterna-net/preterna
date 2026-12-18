@@ -24,13 +24,15 @@ Así ya no hace falta que nadie te pase archivos para la SD.
 1. Descarga `preterna.nro` de [Releases](../../releases/tag/latest) y cópialo en la carpeta
    `switch/` de la SD.
 2. En la consola, abre el menú de homebrew (el Álbum) y entra en **Preterna**.
-3. Pulsa **A (Activar modo Lanterna)**. La app:
-   1. descarga la lista de servidores de Lanterna;
+3. Pulsa **A (Cambiar a Lanterna)**. La app:
+   1. descarga la lista de servidores de Lanterna y le pone delante una línea que deja dentro de
+      la consola cualquier otro nombre de Nintendo;
    2. prepara el almacén de certificados **con los de tu propia consola** y le añade la CA de
       Lanterna;
    3. guarda lo que tenías en `switch/preterna/respaldo/`;
    4. escribe los archivos nuevos.
-4. **Reinicia la consola.** Atmosphère solo lee estos archivos al arrancar.
+4. **Reinicia la consola.** Al terminar, la app te pregunta: **A** reinicia ahora, **B** lo deja
+   para después. Atmosphère solo lee estos archivos al arrancar.
 5. Vincula tu cuenta de Lanterna:
    1. Ajustes del sistema → Usuarios → **Añadir usuario** → **Importar datos de usuario desde
       otra consola**.
@@ -41,14 +43,21 @@ Así ya no hace falta que nadie te pase archivos para la SD.
    4. Usa ese usuario nuevo para jugar.
 6. Abre el juego y entra en línea: en SSBU, **En línea → Arenas**; en MK8D, **Juego en línea**.
 
-Si la lista de servidores cambia, vuelve a abrir la app y pulsa **A (Actualizar la lista de
-servidores)**, y reinicia.
+Cada vez que abres Preterna en modo Lanterna, la app le pide al módulo ssl de la consola (el que
+usan los juegos) que verifique el servidor. **Listo** (verde) quiere decir que la consola lo
+acepta; **Revisar** (rojo), que no: mira [Si algo falla](#si-algo-falla).
+
+Por si ocurren cambios en el servidor, vuelve a abrir la app y pulsa **A (Actualizar
+servidores)**. La app te pregunta si reiniciar.
 
 ## Volver al modo Nintendo
 
-1. Abre **Preterna** y pulsa **Y (Volver a modo Nintendo)**.
+1. Abre **Preterna** y pulsa **Y (Volver a Nintendo)**.
    - La app borra sus archivos y devuelve los tuyos desde `switch/preterna/respaldo/`.
-2. **Reinicia la consola.**
+   - Si no tenías una lista para este modo, deja una que bloquea todos los nombres de Nintendo.
+     Con Atmosphère la consola nunca habla con Nintendo, para que no la baneen. Para jugar en
+     los servidores de Nintendo, arranca el sistema original.
+2. **Reinicia la consola.** La app te lo pregunta.
 
 Si algo no se pudo restaurar, la app lo dice y deja tu respaldo en `switch/preterna/respaldo/`.
 
@@ -58,7 +67,7 @@ Solo dos cosas de la SD, y las dos las lee Atmosphère al arrancar.
 
 | Qué | Dónde | Para qué |
 | --- | --- | --- |
-| Lista de servidores | `atmosphere/hosts/emummc.txt` (o `sysmmc.txt` si arrancas en sysMMC) | Manda los nombres de los servidores de Nintendo al servidor de Lanterna. |
+| Lista de servidores | `atmosphere/hosts/emummc.txt` (o `sysmmc.txt` si arrancas en sysMMC) | Primero deja dentro de la consola (`127.0.0.1`) todo nombre que contenga "nintendo". Después manda al servidor de Lanterna los que este atiende. Ningún nombre de Nintendo sale a internet. |
 | Almacén de certificados | `atmosphere/contents/0100000000000800/romfs/` | Hace que la consola confíe en la CA de Lanterna, **sin desactivar la verificación de certificados**. |
 
 - **No se descarga ni se reparte ningún archivo de Nintendo.**
@@ -72,31 +81,53 @@ Solo dos cosas de la SD, y las dos las lee Atmosphère al arrancar.
   `atmosphere/contents` en los dos. Lo único que hace es confiar en una CA más. La lista de
   servidores, en cambio, solo cambia el modo en el que abriste la app.
 - **Nada más se toca**: ni parches, ni sysmodules, ni la identidad de la consola.
+- **Atmosphère puede no entregarle este almacén al módulo ssl**, que arranca antes que el menú
+  HOME. Por eso la app comprueba con el propio módulo ssl si la consola acepta el servidor.
 
 ## Si algo falla
 
-- **"FALLO" al descargar la lista**: la consola no tiene internet o tu IP no está autorizada. Entra en
-  <https://57.156.67.83/> **desde la misma red** y usa "Ya tengo cuenta: autorizar mi IP".
+- **"No se completó" al descargar la lista**: la consola no tiene internet o tu IP no está
+  autorizada. Entra en <https://57.156.67.83/> **desde la misma red** y usa "Ya tengo cuenta:
+  autorizar mi IP".
+- **"Sin respuesta"**: lo mismo. El servidor no contestó a la consola.
+- **"Revisar" (la consola no acepta el certificado de Lanterna)**: reinicia y vuelve a abrir
+  Preterna. Si sigue igual, en tu consola el almacén de certificados no llega al módulo ssl.
+  Las consolas que usaron Prelude tienen el parche de Atmosphère `disable_ca_verification`, y con
+  él sí funciona. Ese parche apaga la verificación de certificados de toda la consola mientras
+  usas Atmosphère, por eso Preterna no lo instala.
 - **"Ya hay un respaldo anterior"**: quedó un respaldo de una vez anterior en
   `switch/preterna/respaldo/`. Revisa qué hay, devuelve tus archivos a su sitio y borra la
   carpeta.
 - **No abras otras apps que cambien la red de la consola** (hosts o certificados) con Lanterna
   activado: reescriben estos mismos archivos.
-- **Si antes pusiste los archivos de Lanterna a mano** (el kit de Sagaz), no pasa nada. La app los
-  reconoce, los reemplaza sin guardarlos y "Volver" deja la consola en modo Nintendo.
+- **Si antes pusiste a mano una lista que manda nombres a Lanterna** (el kit de Sagaz, por
+  ejemplo), no pasa nada. La app la reconoce, la reemplaza sin guardarla y "Volver" deja la
+  consola en modo Nintendo.
 - Para pedir ayuda, manda a Sagaz una foto de la pantalla de la app, el código de error del juego
   y la hora.
 
 ## Compilar
 
-GitHub Actions lo compila en cada cambio con devkitPro (`devkitpro/devkita64`) y lo publica en la
-release `latest`. En local, con devkitPro instalado:
+Con GitHub Actions activado en el repo, se compila en cada cambio con devkitPro
+(`devkitpro/devkita64`) y se publica en la release `latest`. En local, con devkitPro y los
+paquetes `switch-curl switch-zlib switch-sdl2 switch-sdl2_ttf`:
 
 ```
 make
 cc -std=c11 -Wall -Wextra -Werror -o test_certstore test/test_certstore.c source/certstore.c && ./test_certstore
+cc -std=c11 -Wall -Wextra -Werror -o test_hosts test/test_hosts.c source/hosts.c && ./test_hosts
 ```
 
-El test comprueba que el editor del almacén de certificados da, byte a byte, lo mismo que
-`build-certstore.py` de Lanterna, que ya funcionó en consola. Para eso usa almacenes sintéticos
-(`test/fixtures/`), no datos de Nintendo.
+- `test_certstore` comprueba que el editor del almacén de certificados da, byte a byte, lo mismo
+  que `build-certstore.py` de Lanterna, que ya funcionó en consola. Para eso usa almacenes
+  sintéticos (`test/fixtures/`), no datos de Nintendo.
+- `test_hosts` comprueba que la línea que bloquea Nintendo va antes que la lista del servidor.
+- La pantalla (`source/ui.c`) solo usa SDL2, así que también compila en un PC para revisarla.
+- Los dibujos (`data/*.rgba`, `icon.jpg`) salen de `tools/assets.py`, que usa Edge y Pillow.
+
+## Créditos
+
+- La app original, lanterna-switch, es de SagazArias. Esta versión es de SauljuasjuasXD: pantalla
+  nueva, línea que bloquea Nintendo, comprobación de certificados y pregunta de reinicio.
+- Tipografía [Inter](https://github.com/rsms/inter), con licencia SIL Open Font License 1.1
+  (`Inter-LICENSE.txt`).
