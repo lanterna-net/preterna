@@ -1,0 +1,50 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: CertStore editor matches build-certstore.py
+        run: cc -std=c11 -Wall -Wextra -Werror -o test_certstore test/test_certstore.c source/certstore.c && ./test_certstore
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Portlibs (curl, zlib)
+        run: dkp-pacman -S --needed --noconfirm switch-curl switch-zlib
+      - name: Build preterna.nro
+        run: make -j"$(nproc)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preterna-nro
+          path: preterna.nro
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: preterna-nro
+      - name: Publish to the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view latest >/dev/null 2>&1 ||
+            gh release create latest --target "$GITHUB_SHA" --title "Preterna (última versión)" \
+              --notes "Copia preterna.nro a la carpeta switch/ de la SD. Instrucciones en el README."
+          gh release upload latest preterna.nro --clobber
