@@ -5,7 +5,7 @@ Así ya no hace falta que nadie te pase archivos para la SD.
 
 - **Modo Lanterna**: la consola se conecta al servidor de pruebas Lanterna para jugar en línea
   Super Smash Bros. Ultimate y Mario Kart 8 Deluxe con los amigos de Sagaz, en Switch o en
-  [Citron Lanterna](https://github.com/SagazArias/citron-lanterna).
+  [Citron Lanterna](https://github.com/lanterna-net/citron-lanterna).
 - **Modo Nintendo**: todo queda como estaba antes de activar Lanterna.
 
 ## Antes de empezar
