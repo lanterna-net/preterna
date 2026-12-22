@@ -17,6 +17,10 @@ jobs:
         run: cc -std=c11 -Wall -Wextra -Werror -o test_certstore test/test_certstore.c source/certstore.c && ./test_certstore
       - name: Hosts file starts with the never-Nintendo line
         run: cc -std=c11 -Wall -Wextra -Werror -o test_hosts test/test_hosts.c source/hosts.c && ./test_hosts
+      - name: Updates are offered only for a newer, well-formed version
+        run: cc -std=c11 -Wall -Wextra -Werror -o test_update test/test_update.c source/update.c && ./test_update
+      - name: The Mario Kart flag patch is well formed
+        run: cc -std=c11 -Wall -Wextra -Werror -o test_bandera test/test_bandera.c source/bandera.c && ./test_bandera
 
   build:
     needs: test
@@ -28,10 +32,17 @@ jobs:
         run: dkp-pacman -S --needed --noconfirm switch-curl switch-zlib switch-sdl2 switch-sdl2_ttf
       - name: Build preterna.nro
         run: make -j"$(nproc)"
+      - name: version.txt, what the app reads to offer an update
+        run: |
+          v=$(sed -n 's/^#define VERSION "\(.*\)"$/\1/p' source/preterna.h)
+          grep -q "^APP_VERSION.*[^0-9.]$v\$" Makefile
+          echo "$v $(sha256sum preterna.nro | cut -d' ' -f1)" | tee version.txt
       - uses: actions/upload-artifact@v4
         with:
           name: preterna-nro
-          path: preterna.nro
+          path: |
+            preterna.nro
+            version.txt
 
   release:
     needs: build
@@ -50,3 +61,4 @@ jobs:
             gh release create latest --target "$GITHUB_SHA" --title "Preterna (última versión)" \
               --notes "Copia preterna.nro a la carpeta switch/ de la SD. Instrucciones en el README."
           gh release upload latest preterna.nro --clobber
+          gh release upload latest version.txt --clobber # last: until then nobody is offered it

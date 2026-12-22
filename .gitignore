@@ -7,4 +7,6 @@ build/
 *.lst
 *.map
 test_certstore
+test_bandera
+test_update
 test_hosts

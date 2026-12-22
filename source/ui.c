@@ -5,6 +5,7 @@
 #include <math.h>
 #include <stdio.h>
 
+#include "bandera.h"
 #include "preterna.h"
 
 #define W 1280
@@ -177,18 +178,51 @@ static void button(int x, int y, int w, const char *g, const char *label, bool p
     text(SEMIBOLD, 21, TEXT, label, x + 62, y + (64 - height(SEMIBOLD, 21)) / 2, 0);
 }
 
-static void restart_question(const char *done) {
-    char body[160];
+// Darkens what is on screen, for a question or a list over it.
+static void shade(void) {
     SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(R, 5, 8, 18, 200);
     SDL_RenderFillRect(R, NULL);
     SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_NONE);
+}
+
+static void question(const char *title, const char *body, const char *yes) {
+    shade();
     round_rect(320, 196, 640, 300, 28, ROW);
-    int y = 236 + text(BOLD, 32, TEXT, "¿Reiniciar la consola ahora?", 360, 236, 560).y + 10;
-    snprintf(body, sizeof body, "%s. Los cambios se aplican al reiniciar.", done);
+    int y = 236 + text(BOLD, 32, TEXT, title, 360, 236, 560).y + 10;
     text(REGULAR, 19, SOFT, body, 360, y, 560);
-    button(360, 392, 272, "A", "Reiniciar ahora", true);
+    button(360, 392, 272, "A", yes, true);
     button(648, 392, 272, "B", "Más tarde", false);
+}
+
+static void hint(int *x, int y, const char *g, const char *label) {
+    glyph(*x, y, 28, g, 14, false);
+    *x += 36 + text(REGULAR, 16, SOFT, label, *x + 36, y + 14 - height(REGULAR, 16) / 2, 0).x + 28;
+}
+
+// The flags, PICK_ROWS at a time, around the one chosen. Row -1 is the account's own country.
+static void flag_list(const Panel *p) {
+    shade();
+    round_rect(320, 40, 640, 640, 28, ROW);
+    text(BOLD, 32, TEXT, "Elige tu bandera", 360, 64, 0);
+    text(REGULAR, 16, MUTED, "La que ven los demás en Mario Kart 8 Deluxe 4.0.1", 360, 108, 0);
+    int first = SDL_max(-1, SDL_min(p->pick - PICK_ROWS / 2, N_COUNTRIES - PICK_ROWS));
+    for (int i = first, y = 144; i < first + PICK_ROWS; i++, y += 57) {
+        if (i == p->pick) {
+            round_rect(348, y, 584, 53, 16, AMBER);
+            round_rect(351, y + 3, 578, 47, 13, ROW_HI);
+        }
+        int ty = y + (53 - height(SEMIBOLD, 21)) / 2;
+        text(SEMIBOLD, 21, i == p->pick ? TEXT : SOFT, i < 0 ? "La de tu cuenta" : COUNTRIES[i].name,
+             372, ty, 0);
+        if (i == p->flag)
+            text(REGULAR, 16, AMBER, "Actual", 908 - width(REGULAR, 16, "Actual"),
+                 y + (53 - height(REGULAR, 16)) / 2, 0);
+    }
+    int x = 360;
+    hint(&x, 628, "A", "Elegir");
+    hint(&x, 628, "B", "Cancelar");
+    text(REGULAR, 16, MUTED, "Izquierda y derecha: avanzar más", x, 642 - height(REGULAR, 16) / 2, 0);
 }
 
 void ui_show(const Panel *p) {
@@ -207,6 +241,10 @@ void ui_show(const Panel *p) {
     } else if (p->failed) {
         tag = (Tag){"No se completó", RED_BG, RED};
         title = "Algo salió mal";
+        body = log;
+    } else if (p->note) {
+        tag = (Tag){"Listo", GREEN_BG, GREEN};
+        title = p->note;
         body = log;
     } else if (p->done) {
         tag = (Tag){"Falta reiniciar", AMBER, INK};
@@ -240,17 +278,24 @@ void ui_show(const Panel *p) {
     }
 
     bool on = p->active;
-    Action acts[3] = {
+    Action acts[4] = {
         on ? (Action){"A", "Actualizar servidores", "Por si ocurren cambios en el servidor",
                       "Actualizar", PRIMARY}
            : (Action){"A", "Cambiar a Lanterna", "Conecta la consola a los servidores de Lanterna",
                       "Cambiar a Lanterna", PRIMARY},
+        {"X", "Cambiar bandera", "La que ven los demás en Mario Kart 8", "Bandera", NORMAL},
         on ? (Action){"Y", "Volver a Nintendo", "Quita Lanterna y deja todo como estaba",
                       "Volver a Nintendo", NORMAL}
            : (Action){"Y", "Volver a Nintendo", "Ya estás en modo Nintendo", NULL, OFF},
         {"+", "Salir", "Los cambios se aplican al reiniciar", "Salir", NORMAL},
     };
-    for (int i = 0; p->busy && i < 3; i++)
+    int n = 4;
+    if (!on) { // the flag is for playing on Lanterna
+        acts[1] = acts[2];
+        acts[2] = acts[3];
+        n = 3;
+    }
+    for (int i = 0; p->busy && i < n; i++)
         acts[i].style = OFF;
 
     SDL_Color bg = rgb(BG);
@@ -272,10 +317,12 @@ void ui_show(const Panel *p) {
     y += pill(x, y, tag) + 10;
     y += text(BOLD, 44, TEXT, title, x, y, 528).y + 10;
     y += text_tail(REGULAR, 19, SOFT, body, x, y, 528, 104 + 516 - 12 - y).y + 20;
-    if (on && !p->busy && !p->failed) {
-        static const char *const info[2][2] = {{"Servidor", SERVER_IP},
-                                               {"Respaldo", "switch/preterna/respaldo"}};
-        for (int i = 0; i < 2; i++, y += height(REGULAR, 16) + 8) {
+    if (on && !p->busy && !p->failed && !p->note) {
+        const char *const info[3][2] = {{"Servidor", SERVER_IP},
+                                        {"Respaldo", "switch/preterna/respaldo"},
+                                        {"Bandera", p->flag < 0 ? "la de tu cuenta"
+                                                               : COUNTRIES[p->flag].name}};
+        for (int i = 0; i < 3; i++, y += height(REGULAR, 16) + 8) {
             text(REGULAR, 16, MUTED, info[i][0], x, y, 0);
             text(REGULAR, 16, TEXT, info[i][1], x + 108, y, 0);
         }
@@ -285,7 +332,7 @@ void ui_show(const Panel *p) {
     // What to do.
     x = 696;
     y = 104 + text(SEMIBOLD, 15, MUTED, "QUÉ QUIERES HACER", x, 104, 0).y + 14;
-    for (int i = 0; i < 3; i++, y += 102)
+    for (int i = 0; i < n; i++, y += 102)
         row(x, y, &acts[i]);
     if (!on && !p->busy) {
         int w = text(REGULAR, 16, MUTED, "¿Primera vez? Crea tu cuenta en ", x, y + 6, 0).x;
@@ -297,7 +344,7 @@ void ui_show(const Panel *p) {
     fill(56, 644, 1168, 1, LINE);
     int fy = 682 - height(REGULAR, 16) / 2;
     text(REGULAR, 16, MUTED, "SSBU 13.0.5 · MK8D 4.0.1", 56, fy, 0);
-    for (int i = 2, hx = 1224; i >= 0; i--) {
+    for (int i = n - 1, hx = 1224; i >= 0; i--) {
         if (acts[i].style == OFF)
             continue;
         hx -= width(REGULAR, 16, acts[i].hint);
@@ -306,8 +353,16 @@ void ui_show(const Panel *p) {
         glyph(hx, 668, 28, acts[i].glyph, acts[i].glyph[0] == '+' ? 16 : 14, false);
         hx -= 28;
     }
-    if (p->asking && p->done)
-        restart_question(p->done);
+    if (p->picking) {
+        flag_list(p);
+    } else if (p->asking && p->done) {
+        snprintf(buf, sizeof buf, "%s. Los cambios se aplican al reiniciar.", p->done);
+        question("¿Reiniciar la consola ahora?", buf, "Reiniciar ahora");
+    } else if (p->update) {
+        snprintf(buf, sizeof buf, "Ya salió Preterna %s y tienes la " VERSION
+                 ". Se descarga de GitHub y la app se vuelve a abrir.", p->update);
+        question("¿Actualizar Preterna?", buf, "Actualizar");
+    }
     SDL_RenderPresent(R);
 }
 

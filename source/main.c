@@ -10,6 +10,9 @@
 // Whatever was there before is moved to sdmc:/switch/preterna/respaldo and put back by "volver".
 // Atmosphere may not hand that CA store to the ssl module, so in Lanterna mode the app asks the
 // ssl module itself whether it trusts the server (check_trust).
+// It also sets the flag other players see in Mario Kart 8 Deluxe (set_flag, bandera.h), and
+// replaces itself with a newer release from GitHub when the user says yes (offer_update,
+// install_update).
 #include <arpa/inet.h>
 #include <curl/curl.h>
 #include <dirent.h>
@@ -27,6 +30,7 @@
 #include <switch.h>
 #include <unistd.h>
 
+#include "bandera.h"
 #include "bold_ttf.h"
 #include "ca_lanterna.h"
 #include "certstore.h"
@@ -38,21 +42,26 @@
 #include "regular_ttf.h"
 #include "semibold_ttf.h"
 #include "ui.h"
+#include "update.h"
 
 #define HOSTS_URL "https://api.lanterna.test/switch/hosts.txt"
 #define CHECK_HOST "dauth-lp1.ndas.srv.nintendo.net" // every online session starts here
+#define RELEASE "https://github.com/lanterna-net/preterna/releases/download/latest/"
 
 #define BASE "sdmc:/switch/preterna"
 #define STATE BASE "/activo.txt" // exists = Lanterna mode; holds the hosts file name we wrote
+#define HOSTS_DIR "sdmc:/atmosphere/hosts"
+#define EXOSPHERE_EMUMMC_TYPE ((SplConfigItem)65007) // Atmosphere's spl extension
 #define CA_FILE BASE "/ca-lanterna.pem"
 #define BACKUP BASE "/respaldo"
 #define BACKUP_HOSTS BACKUP "/hosts"
-#define HOSTS_DIR "sdmc:/atmosphere/hosts"
 #define CS_DIR "sdmc:/atmosphere/contents/0100000000000800"
 #define CS_ROMFS CS_DIR "/romfs"
 #define CS_BACKUP BACKUP "/0100000000000800"
 #define CERTSTORE_ID 0x0100000000000800ULL
-#define EXOSPHERE_EMUMMC_TYPE ((SplConfigItem)65007) // Atmosphere's spl extension
+#define FLAG_PARENT "sdmc:/atmosphere/exefs_patches"
+#define FLAG_DIR FLAG_PARENT "/preterna-bandera"
+#define FLAG_FILE FLAG_DIR "/" FLAG_BUILD ".ips"
 
 // Same names as stack/run/build-certstore.py: the ssl module reads either TrustedCerts file.
 static const char *const CS_FILES[] = {"ssl_TrustedCerts.bdf", "ssl_TrustedCerts.Ounce.bdf",
@@ -293,6 +302,11 @@ static bool remove_known_certstore(void) {
     return rmdir(CS_DIR) == 0; // fails if something else lives there: then it is left alone
 }
 
+static void remove_flag(void) {
+    remove(FLAG_FILE);
+    rmdir(FLAG_DIR);
+}
+
 // What was there before goes to the backup, and nothing is deleted: on a failure the moves are
 // undone (see activate) and every hosts file is as it was. A hosts file that already sends names to
 // Lanterna (the old manual kit, or one set up by hand) stays out of the backup and is overwritten
@@ -412,6 +426,7 @@ static bool deactivate(void) {
         return false;
     }
     bool ok = true;
+    remove_flag();
     say("1. Quitando la lista de servidores de Lanterna... ");
     snprintf(path, sizeof path, HOSTS_DIR "/%s", target);
     if (exists(path) && remove(path) != 0) {
@@ -546,6 +561,55 @@ static void read_mode(void) {
     char name[32];
     hosts_target(&panel.emummc);
     panel.active = read_state(name, sizeof name);
+    Buf ips = {0};
+    panel.flag = read_file(FLAG_FILE, &ips) ? flag_country(ips.data, ips.len) : -1;
+    free(ips.data);
+}
+
+// The flag chosen in the list (panel.pick), or none: then the game uses the account's country.
+static void set_flag(void) {
+    unsigned char ips[FLAG_IPS_SIZE];
+    bool ok = true;
+    log_buf[0] = 0;
+    panel.picking = panel.failed = false;
+    panel.note = NULL;
+    remove_flag();
+    if (panel.pick >= 0) {
+        flag_ips(COUNTRIES[panel.pick].code, ips);
+        mkdir_ok(FLAG_PARENT);
+        mkdir_ok(FLAG_DIR);
+        ok = write_file(FLAG_FILE, ips, sizeof ips);
+        if (!ok)
+            remove_flag(); // never half a patch
+    }
+    read_mode();
+    if (ok && panel.flag == panel.pick) {
+        static char title[96];
+        snprintf(title, sizeof title, "Bandera: %s",
+                 panel.pick < 0 ? "la de tu cuenta" : COUNTRIES[panel.pick].name);
+        panel.note = title;
+        say("Cierra Mario Kart 8 Deluxe si lo tienes abierto y vuelve a entrar. No hace falta "
+            "reiniciar la consola. Solo funciona con la versión 4.0.1 del juego.%s\n",
+            panel.done ? "\n\nSigue pendiente reiniciar por el cambio anterior." : "");
+    } else {
+        panel.failed = true;
+        say("No se pudo guardar la bandera en la SD. Revisa que tenga espacio libre.\n");
+    }
+    ui_show(&panel);
+}
+
+static void move_pick(u64 buttons) {
+    int by = (buttons & HidNpadButton_AnyDown)    ? 1
+             : (buttons & HidNpadButton_AnyUp)    ? -1
+             : (buttons & HidNpadButton_AnyRight) ? PICK_ROWS
+             : (buttons & HidNpadButton_AnyLeft)  ? -PICK_ROWS
+                                                  : 0;
+    int to = panel.pick + by;
+    to = to < -1 ? -1 : to >= N_COUNTRIES ? N_COUNTRIES - 1 : to;
+    if (to != panel.pick) {
+        panel.pick = to;
+        ui_show(&panel);
+    }
 }
 
 // A: switch to Lanterna (or refresh its list). Y: back to Nintendo. Then: restart now?
@@ -554,6 +618,7 @@ static void run(bool lanterna) {
     log_buf[0] = 0;
     panel.failed = false;
     panel.done = NULL;
+    panel.note = NULL;
     panel.busy = !lanterna ? "Volviendo a Nintendo…"
                  : was_active ? "Actualizando los servidores…"
                               : "Cambiando a Lanterna…";
@@ -570,6 +635,135 @@ static void run(bool lanterna) {
         panel.failed = true;
     }
     ui_show(&panel);
+}
+
+static char self_path[256]; // this .nro on the SD, or empty: then it cannot replace itself
+static char new_version[16];
+static unsigned char new_sha[SHA256_HASH_SIZE];
+
+// GitHub is checked against the console's own CA store. Never follows a link out of https.
+static CURL *github(const char *url, long timeout) {
+    CURL *c = curl_easy_init();
+    if (c) {
+        curl_easy_setopt(c, CURLOPT_URL, url);
+        curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L);
+        curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
+        curl_easy_setopt(c, CURLOPT_FAILONERROR, 1L);
+        curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
+        curl_easy_setopt(c, CURLOPT_PROTOCOLS, (long)CURLPROTO_HTTPS);
+        curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS, (long)CURLPROTO_HTTPS);
+        curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 5L);
+        curl_easy_setopt(c, CURLOPT_TIMEOUT, timeout);
+        curl_easy_setopt(c, CURLOPT_USERAGENT, "preterna/" VERSION);
+    }
+    return c;
+}
+
+// At start: is there a newer release? Without internet or an answer, the app just goes on.
+static void offer_update(const char *self) {
+    size_t n = self ? strlen(self) : 0;
+    if (n < 10 || n >= sizeof self_path - 4 || strncmp(self, "sdmc:/", 6) != 0 ||
+        strcmp(self + n - 4, ".nro") != 0 || !exists(self))
+        return;
+    strcpy(self_path, self);
+    Buf text = {0};
+    CURL *c = github(RELEASE "version.txt", 10);
+    if (!c)
+        return;
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, collect);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &text);
+    if (curl_easy_perform(c) == CURLE_OK && text.data &&
+        update_newer((const char *)text.data, VERSION, new_version, new_sha)) {
+        panel.update = new_version;
+        ui_show(&panel);
+    }
+    curl_easy_cleanup(c);
+    free(text.data);
+}
+
+typedef struct {
+    FILE *f;
+    Sha256Context sha;
+} Download;
+
+static size_t save(char *p, size_t size, size_t n, void *user) {
+    Download *d = user;
+    sha256ContextUpdate(&d->sha, p, size * n);
+    return fwrite(p, 1, size * n, d->f);
+}
+
+static int progress(void *user, curl_off_t total, curl_off_t now, curl_off_t ut, curl_off_t un) {
+    int *shown = user, tenth = total > 0 ? (int)(now * 10 / total) : 0;
+    (void)ut, (void)un;
+    if (tenth != *shown) {
+        *shown = tenth;
+        snprintf(log_buf, sizeof log_buf, "Descargando de GitHub: %d %%", tenth * 10);
+        ui_show(&panel);
+    }
+    return 0;
+}
+
+// Downloads next to this .nro and swaps them only once the SHA-256 matches. True: open it again.
+static bool install_update(void) {
+    char fresh[sizeof self_path], old[sizeof self_path];
+    unsigned char sha[SHA256_HASH_SIZE];
+    Download d = {0};
+    int shown = -1;
+    bool ok = false;
+    snprintf(fresh, sizeof fresh, "%s.new", self_path);
+    snprintf(old, sizeof old, "%s.old", self_path);
+    log_buf[0] = 0;
+    panel.update = NULL;
+    panel.failed = false;
+    panel.busy = "Actualizando Preterna…";
+    ui_show(&panel);
+    CURL *c = github(RELEASE "preterna.nro", 600);
+    d.f = fopen(fresh, "wb");
+    if (c && d.f) {
+        sha256ContextCreate(&d.sha);
+        curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, save);
+        curl_easy_setopt(c, CURLOPT_WRITEDATA, &d);
+        curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, progress);
+        curl_easy_setopt(c, CURLOPT_XFERINFODATA, &shown);
+        CURLcode r = curl_easy_perform(c);
+        sha256ContextGetHash(&d.sha, sha);
+        if (r != CURLE_OK)
+            say("\n%s\n", curl_easy_strerror(r));
+        else if (memcmp(sha, new_sha, sizeof sha) != 0)
+            say("\nLo descargado no coincide con la versión publicada. Prueba más tarde.\n");
+        else
+            ok = true;
+    } else {
+        say("No se pudo crear %s.\n", fresh);
+    }
+    if (d.f && fclose(d.f) != 0)
+        ok = false;
+    if (c)
+        curl_easy_cleanup(c);
+    if (ok) {
+        remove(old); // left by an update that was cut short
+        ok = move(self_path, old);
+        if (ok && !move(fresh, self_path)) {
+            move(old, self_path);
+            ok = false;
+        }
+    }
+    remove(ok ? old : fresh);
+    panel.busy = NULL;
+    if (ok && envHasNextLoad() && R_SUCCEEDED(envSetNextLoad(self_path, self_path)))
+        return true;
+    if (ok) {
+        panel.note = "Preterna actualizada";
+        snprintf(log_buf, sizeof log_buf, "Sal y vuelve a abrir la app para usar la versión %s.",
+                 new_version);
+    } else {
+        panel.failed = true;
+        say("Sigues con la versión " VERSION ".\n");
+    }
+    ui_show(&panel);
+    return false;
 }
 
 static void restart_console(void) {
@@ -592,7 +786,7 @@ static void restart_console(void) {
     ui_show(&panel);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     PadState pad;
     padInitializeDefault(&pad);
@@ -621,11 +815,17 @@ int main(void) {
     ui_show(&panel);
     if (panel.active)
         run_check();
+    offer_update(argc > 0 ? argv[0] : NULL);
+    PadRepeater repeat;
+    padRepeaterInitialize(&repeat, 20, 4);
 
     AppletFocusState focus = appletGetFocusState();
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 down = padGetButtonsDown(&pad);
+        padRepeaterUpdate(&repeat, padGetButtons(&pad) &
+                                       (HidNpadButton_AnyUp | HidNpadButton_AnyDown |
+                                        HidNpadButton_AnyLeft | HidNpadButton_AnyRight));
         if (panel.asking) {
             if (down & HidNpadButton_A) {
                 restart_console();
@@ -633,8 +833,29 @@ int main(void) {
                 panel.asking = false;
                 ui_show(&panel);
             }
+        } else if (panel.update) {
+            if (down & HidNpadButton_A) {
+                if (install_update())
+                    break;
+            } else if (down & HidNpadButton_B) {
+                panel.update = NULL;
+                ui_show(&panel);
+            }
+        } else if (panel.picking) {
+            if (down & HidNpadButton_A) {
+                set_flag();
+            } else if (down & HidNpadButton_B) {
+                panel.picking = false;
+                ui_show(&panel);
+            } else {
+                move_pick(padRepeaterGetButtons(&repeat));
+            }
         } else if (down & HidNpadButton_Plus) {
             break;
+        } else if (!panel.busy && panel.active && (down & HidNpadButton_X)) {
+            panel.picking = true;
+            panel.pick = panel.flag;
+            ui_show(&panel);
         } else if (!panel.busy && (down & HidNpadButton_A)) {
             run(true);
         } else if (!panel.busy && panel.active && (down & HidNpadButton_Y)) {

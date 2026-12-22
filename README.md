@@ -47,8 +47,19 @@ Cada vez que abres Preterna en modo Lanterna, la app le pide al módulo ssl de l
 usan los juegos) que verifique el servidor. **Listo** (verde) quiere decir que la consola lo
 acepta; **Revisar** (rojo), que no: mira [Si algo falla](#si-algo-falla).
 
+**Cambiar bandera (X)** elige el país que los demás ven junto a tu nombre en Mario Kart 8 Deluxe.
+No pide cuenta ni contraseña. Cierra el juego y vuelve a entrar para que se aplique; no hace falta
+reiniciar la consola. Solo funciona con la versión 4.0.1 y no cambia el país de tu cuenta.
+
 Por si ocurren cambios en el servidor, vuelve a abrir la app y pulsa **A (Actualizar
 servidores)**. La app te pregunta si reiniciar.
+
+## Actualizar la app
+
+Al abrirse, Preterna mira en GitHub si hay una versión nueva y te pregunta: **A** la instala y la
+app se vuelve a abrir, **B** lo deja para otro día. Solo reemplaza su propio `.nro`, y solo si lo
+descargado coincide con el SHA-256 de la versión publicada. Las versiones 1.1.1 y anteriores no lo
+traen: hay que copiar esta a mano una vez.
 
 ## Volver al modo Nintendo
 
@@ -63,12 +74,13 @@ Si algo no se pudo restaurar, la app lo dice y deja tu respaldo en `switch/prete
 
 ## Qué cambia exactamente
 
-Solo dos cosas de la SD, y las dos las lee Atmosphère al arrancar.
+Solo dos cosas de la SD, que Atmosphère lee al arrancar, y una más si eliges una bandera.
 
 | Qué | Dónde | Para qué |
 | --- | --- | --- |
 | Lista de servidores | `atmosphere/hosts/emummc.txt` (o `sysmmc.txt` si arrancas en sysMMC) | Primero deja dentro de la consola (`127.0.0.1`) todo nombre que contenga "nintendo". Después manda al servidor de Lanterna los que este atiende. Ningún nombre de Nintendo sale a internet. |
 | Almacén de certificados | `atmosphere/contents/0100000000000800/romfs/` | Hace que la consola confíe en la CA de Lanterna, **sin desactivar la verificación de certificados**. |
+| Bandera (opcional) | `atmosphere/exefs_patches/preterna-bandera/` | Un parche de 119 bytes que solo se aplica a Mario Kart 8 Deluxe 4.0.1. **Volver a Nintendo** lo borra. |
 
 - **No se descarga ni se reparte ningún archivo de Nintendo.**
   - El almacén de certificados se arma en tu consola, a partir de su propio CertStore
@@ -80,7 +92,7 @@ Solo dos cosas de la SD, y las dos las lee Atmosphère al arrancar.
 - **El almacén de certificados vale para emuMMC y sysMMC**: Atmosphère usa la misma carpeta
   `atmosphere/contents` en los dos. Lo único que hace es confiar en una CA más. La lista de
   servidores, en cambio, solo cambia el modo en el que abriste la app.
-- **Nada más se toca**: ni parches, ni sysmodules, ni la identidad de la consola.
+- **Nada más se toca**: ni sysmodules ni la identidad de la consola.
 - **Atmosphère puede no entregarle este almacén al módulo ssl**, que arranca antes que el menú
   HOME. Por eso la app comprueba con el propio módulo ssl si la consola acepta el servidor.
 
@@ -116,11 +128,15 @@ paquetes `switch-curl switch-zlib switch-sdl2 switch-sdl2_ttf`:
 make
 cc -std=c11 -Wall -Wextra -Werror -o test_certstore test/test_certstore.c source/certstore.c && ./test_certstore
 cc -std=c11 -Wall -Wextra -Werror -o test_hosts test/test_hosts.c source/hosts.c && ./test_hosts
+cc -std=c11 -Wall -Wextra -Werror -o test_update test/test_update.c source/update.c && ./test_update
+cc -std=c11 -Wall -Wextra -Werror -o test_bandera test/test_bandera.c source/bandera.c && ./test_bandera
 ```
 
 - `test_certstore` comprueba que el editor del almacén de certificados da, byte a byte, lo mismo
   que `build-certstore.py` de Lanterna, que ya funcionó en consola. Para eso usa almacenes
   sintéticos (`test/fixtures/`), no datos de Nintendo.
+- `test_update` comprueba que solo se ofrece una versión más nueva y bien escrita.
+- `test_bandera` comprueba que el parche de la bandera está bien formado para los 110 países.
 - `test_hosts` comprueba que la línea que bloquea Nintendo va antes que la lista del servidor.
 - La pantalla (`source/ui.c`) solo usa SDL2, así que también compila en un PC para revisarla.
 - Los dibujos (`data/*.rgba`, `icon.jpg`) salen de `tools/assets.py`, que usa Edge y Pillow.
@@ -129,5 +145,8 @@ cc -std=c11 -Wall -Wextra -Werror -o test_hosts test/test_hosts.c source/hosts.c
 
 - La app original, lanterna-switch, es de SagazArias. Esta versión es de SauljuasjuasXD: pantalla
   nueva, línea que bloquea Nintendo, comprobación de certificados y pregunta de reinicio.
+- La idea del parche de banderas es de
+  [alyeri/mk8d-country-flags](https://github.com/alyeri/mk8d-country-flags) (licencia MIT), para las
+  versiones 3.0.5 y 4.0.0. El de la 4.0.1 se hizo para Preterna.
 - Tipografía [Inter](https://github.com/rsms/inter), con licencia SIL Open Font License 1.1
   (`Inter-LICENSE.txt`).
