@@ -1,4 +1,4 @@
-// Checks the Online Deluxe swap on a made-up plugin: all three places or nothing, and back again.
+// Checks the Online Deluxe swap on a made-up plugin: every place or nothing, and back again.
 // With two file names it adapts a real one, to compare with others.
 #include <assert.h>
 #include <stdio.h>
@@ -36,9 +36,6 @@ int main(int argc, char **argv) {
     load(nro + 0x80, 8, 0);
     load(nro + 0xA0, 9, 8); // the compiler may put other instructions in between
     load(nro + 0x1A0, 8, 0); // past the code: data, never touched
-    memcpy(before, nro, sizeof nro);
-    assert(!deluxe_swap(nro, sizeof nro, NEXTENDO, LANTERNA)); // two places: another version
-    assert(memcmp(before, nro, sizeof nro) == 0);
     load(nro + 0x17C - 4, 10, 0); // the very last instruction
     memcpy(before, nro, sizeof nro);
     assert(!deluxe_swap(nro, 0x100, NEXTENDO, LANTERNA)); // cut short
@@ -47,8 +44,12 @@ int main(int argc, char **argv) {
     assert(memcmp(nro + 0x180, before + 0x180, 0x80) == 0);
     assert(deluxe_swap(nro, sizeof nro, LANTERNA, NEXTENDO));
     assert(memcmp(before, nro, sizeof nro) == 0);
-    load(nro + 0xC0, 3, 0);
-    assert(!deluxe_swap(nro, sizeof nro, NEXTENDO, LANTERNA)); // four places
+    load(nro + 0xC0, 3, 28); // one place is written another way: nothing at all
+    memcpy(before, nro, sizeof nro);
+    assert(!deluxe_swap(nro, sizeof nro, NEXTENDO, LANTERNA));
+    assert(memcmp(before, nro, sizeof nro) == 0);
+    memset(nro + 0x80, 0, 0x100);
+    assert(!deluxe_swap(nro, sizeof nro, NEXTENDO, LANTERNA)); // no place
     nro[0x10] = 'X';
     assert(!deluxe_swap(nro, sizeof nro, NEXTENDO, LANTERNA));
     puts("test_deluxe: OK");

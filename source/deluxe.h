@@ -9,7 +9,7 @@
 
 #define DELUXE_NEXTENDO 3, 135, 232, 168
 #define DELUXE_LANTERNA 57, 156, 67, 83 // SERVER_IP
-#define DELUXE_SITES 3                  // one for each name the plugin checks
+#define DELUXE_SITES 8                  // 1.4.3 loads it in three places, 2.0.0 in two
 
 static inline unsigned le32(const unsigned char *p) {
     return p[0] | p[1] << 8 | p[2] << 16 | (unsigned)p[3] << 24;
@@ -21,7 +21,8 @@ static inline void put_le32(unsigned char *p, unsigned v) {
 }
 
 // An address is loaded by two ARM64 instructions: movz wN, #low; movk wN, #high, lsl #16.
-// False, and nothing is changed: `from` is not there exactly DELUXE_SITES times.
+// Changes every place that loads `from`. False, and nothing is changed: there is none, or one of them
+// is not written like that.
 static inline bool deluxe_swap(unsigned char *nro, size_t len, const unsigned char from[4],
                                const unsigned char to[4]) {
     size_t at[DELUXE_SITES][2], n = 0;
@@ -36,17 +37,15 @@ static inline bool deluxe_swap(unsigned char *nro, size_t len, const unsigned ch
         unsigned reg = le32(nro + i) & 31;
         if (le32(nro + i) != (movk | reg))
             continue;
-        for (size_t back = 4; back <= 24 && back <= i; back += 4) {
-            if (le32(nro + i - back) != (movz | reg))
-                continue;
-            if (n == DELUXE_SITES)
-                return false;
-            at[n][0] = i - back;
-            at[n++][1] = i;
-            break;
-        }
+        size_t back = 4;
+        while (back <= 24 && back <= i && le32(nro + i - back) != (movz | reg))
+            back += 4;
+        if (back > 24 || back > i || n == DELUXE_SITES)
+            return false;
+        at[n][0] = i - back;
+        at[n++][1] = i;
     }
-    if (n != DELUXE_SITES)
+    if (n == 0)
         return false;
     movz = 0x52800000u | (unsigned)(to[0] | to[1] << 8) << 5;
     movk = 0x72A00000u | (unsigned)(to[2] | to[3] << 8) << 5;
