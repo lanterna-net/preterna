@@ -25,6 +25,8 @@ jobs:
         run: cc -std=c11 -Wall -Wextra -Werror -o test_navegador test/test_navegador.c && ./test_navegador
       - name: The ssl patches are well formed
         run: cc -std=c11 -Wall -Wextra -Werror -o test_certificados test/test_certificados.c && ./test_certificados
+      - name: The Online Deluxe swap is all or nothing, and can be undone
+        run: cc -std=c11 -Wall -Wextra -Werror -o test_deluxe test/test_deluxe.c && ./test_deluxe
 
   build:
     needs: test

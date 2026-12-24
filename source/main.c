@@ -11,6 +11,8 @@
 //      links the account. It cannot be given a CA, so its check goes off (navegador.h).
 //   4. atmosphere/exefs_patches/preterna-certificados/: the ssl module accepts the server. Atmosphere
 //      does not hand it the store of point 2, so its check goes off too (certificados.h).
+// If SSBU Online Deluxe is installed, its plugin is also told that Lanterna is a server where it may
+// work in Quickplay (put_deluxe, deluxe.h).
 // Whatever was there before is moved to sdmc:/switch/preterna/respaldo and put back by "volver".
 // In Lanterna mode the app asks the ssl module itself whether it trusts the server (check_trust).
 // It also sets the flag other players see in Mario Kart 8 Deluxe (set_flag, bandera.h), and
@@ -38,6 +40,7 @@
 #include "ca_lanterna.h"
 #include "certificados.h"
 #include "certstore.h"
+#include "deluxe.h"
 #include "farol_off_rgba.h"
 #include "farol_on_rgba.h"
 #include "hosts.h"
@@ -70,6 +73,10 @@
 #define BROWSER_PARENT "sdmc:/atmosphere/nro_patches"
 #define BROWSER_DIR BROWSER_PARENT "/preterna-navegador"
 #define SSL_DIR FLAG_PARENT "/preterna-certificados"
+#define DELUXE_FILE                                                                                \
+    "sdmc:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libssbusync.nro"
+#define DELUXE_TMP BASE "/libssbusync.tmp" // not next to it: Skyline loads whatever is there
+#define DELUXE_OLD BASE "/libssbusync.old"
 
 // Same names as stack/run/build-certstore.py: the ssl module reads either TrustedCerts file.
 static const char *const CS_FILES[] = {"ssl_TrustedCerts.bdf", "ssl_TrustedCerts.Ounce.bdf",
@@ -365,6 +372,38 @@ static bool put_patches(bool *changed) {
     return ok;
 }
 
+// Points the Online Deluxe plugin to Lanterna, or back to how it came. Done again every time the app
+// opens, so a newer plugin copied later is adapted too. The original is moved aside until the new one
+// is in place: whatever fails, the player still has a whole plugin.
+static void put_deluxe(bool lanterna) {
+    static const unsigned char theirs[4] = {DELUXE_NEXTENDO}, ours[4] = {DELUXE_LANTERNA};
+    Buf b = {0};
+    panel.deluxe = NULL;
+    if (!exists(DELUXE_FILE) && exists(DELUXE_OLD)) // cut off halfway the last time
+        rename(DELUXE_OLD, DELUXE_FILE);
+    if (!exists(DELUXE_FILE))
+        return;
+    if (!read_file(DELUXE_FILE, &b)) {
+        panel.deluxe = "no se pudo leer";
+        return;
+    }
+    const unsigned char *to = lanterna ? ours : theirs, *from = lanterna ? theirs : ours;
+    if (deluxe_swap(b.data, b.len, from, to)) {
+        remove(DELUXE_OLD);
+        bool ok = write_file(DELUXE_TMP, b.data, b.len) && rename(DELUXE_FILE, DELUXE_OLD) == 0;
+        if (ok && rename(DELUXE_TMP, DELUXE_FILE) != 0) {
+            rename(DELUXE_OLD, DELUXE_FILE);
+            ok = false;
+        }
+        remove(ok ? DELUXE_OLD : DELUXE_TMP);
+        panel.deluxe = ok ? "listo para Quickplay" : "cierra Smash y abre Preterna otra vez";
+    } else {
+        panel.deluxe = deluxe_swap(b.data, b.len, to, from) ? "listo para Quickplay"
+                                                            : "versión desconocida, solo arenas";
+    }
+    free(b.data);
+}
+
 // What was there before goes to the backup, and nothing is deleted: on a failure the moves are
 // undone (see activate) and every hosts file is as it was. A hosts file that already sends names to
 // Lanterna (the old manual kit, or one set up by hand) stays out of the backup and is overwritten
@@ -491,6 +530,7 @@ static bool deactivate(void) {
     bool ok = true;
     remove_flag();
     remove_patches();
+    put_deluxe(false);
     say("1. Quitando la lista de servidores de Lanterna... ");
     snprintf(path, sizeof path, HOSTS_DIR "/%s", target);
     if (exists(path) && remove(path) != 0) {
@@ -688,6 +728,8 @@ static void run(bool lanterna) {
                               : "Cambiando a Lanterna…";
     ui_show(&panel);
     bool ok = lanterna ? activate() : deactivate();
+    if (ok && lanterna)
+        put_deluxe(true);
     panel.busy = NULL;
     read_mode();
     if (ok) {
@@ -880,6 +922,7 @@ int main(int argc, char **argv) {
     if (panel.active) {
         // Turned on by a version that did not have all the patches yet: add them now.
         bool changed;
+        put_deluxe(true);
         if (!put_patches(&changed)) {
             panel.failed = true;
             say("No se pudieron escribir los parches en la SD. Revisa que tenga espacio libre.\n");

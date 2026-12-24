@@ -318,11 +318,12 @@ void ui_show(const Panel *p) {
     y += text(BOLD, 44, TEXT, title, x, y, 528).y + 10;
     y += text_tail(REGULAR, 19, SOFT, body, x, y, 528, 104 + 516 - 12 - y).y + 20;
     if (on && !p->busy && !p->failed && !p->note) {
-        const char *const info[3][2] = {{"Servidor", SERVER_IP},
+        const char *const info[4][2] = {{"Servidor", SERVER_IP},
                                         {"Respaldo", "switch/preterna/respaldo"},
                                         {"Bandera", p->flag < 0 ? "la de tu cuenta"
-                                                               : COUNTRIES[p->flag].name}};
-        for (int i = 0; i < 3; i++, y += height(REGULAR, 16) + 8) {
+                                                               : COUNTRIES[p->flag].name},
+                                        {"Deluxe", p->deluxe}};
+        for (int i = 0; i < (p->deluxe ? 4 : 3); i++, y += height(REGULAR, 16) + 8) {
             text(REGULAR, 16, MUTED, info[i][0], x, y, 0);
             text(REGULAR, 16, TEXT, info[i][1], x + 108, y, 0);
         }

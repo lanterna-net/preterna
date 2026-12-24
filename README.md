@@ -74,7 +74,7 @@ Si algo no se pudo restaurar, la app lo dice y deja tu respaldo en `switch/prete
 
 ## Qué cambia exactamente
 
-Solo cuatro cosas de la SD, que Atmosphère lee al arrancar, y una más si eliges una bandera.
+Solo cuatro cosas de la SD, que Atmosphère lee al arrancar, una más si eliges una bandera y otra si tienes Online Deluxe.
 
 | Qué | Dónde | Para qué |
 | --- | --- | --- |
@@ -83,6 +83,7 @@ Solo cuatro cosas de la SD, que Atmosphère lee al arrancar, y una más si elige
 | Certificados | `atmosphere/exefs_patches/preterna-certificados/` | Deja que la consola acepte el servidor de Lanterna (sin esto sale 2123-0308 y "Revisar"). Es el mismo parche `disable_ca_verification` que usaban Prelude y OpenPak. **La consola deja de verificar certificados** mientras usas Atmosphère: evita jugar en redes que no conoces, como un wifi público. Tu sistema original no cambia. Vale para los sistemas 22.5.0, 23.0.x, 23.5.0 y 23.6.0. **Volver a Nintendo** lo borra. |
 | Navegador de la consola | `atmosphere/nro_patches/preterna-navegador/` | Deja que se abra la página para vincular tu cuenta (sin esto sale el error 2810-1819). **El navegador de la consola deja de verificar certificados** mientras usas Atmosphère: no escribas ahí contraseñas de otros sitios. Vale para los sistemas 22.5.0, 23.0.x, 23.5.0 y 23.6.0. **Volver a Nintendo** lo borra. |
 | Bandera (opcional) | `atmosphere/exefs_patches/preterna-bandera/` | Un parche de 119 bytes que solo se aplica a Mario Kart 8 Deluxe 4.0.1. **Volver a Nintendo** lo borra. |
+| SSBU Online Deluxe (solo si ya lo tienes) | `atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libssbusync.nro` | Cambia dentro de tu copia una dirección de servidor por la de Lanterna, para que el mod también funcione en Quickplay. Preterna no trae el mod ni lo instala. Si lo actualizas, abre Preterna otra vez. **Volver a Nintendo** lo deja como estaba. |
 
 - **No se descarga ni se reparte ningún archivo de Nintendo.**
   - El almacén de certificados se arma en tu consola, a partir de su propio CertStore
@@ -134,6 +135,7 @@ cc -std=c11 -Wall -Wextra -Werror -o test_update test/test_update.c source/updat
 cc -std=c11 -Wall -Wextra -Werror -o test_bandera test/test_bandera.c source/bandera.c && ./test_bandera
 cc -std=c11 -Wall -Wextra -Werror -o test_navegador test/test_navegador.c && ./test_navegador
 cc -std=c11 -Wall -Wextra -Werror -o test_certificados test/test_certificados.c && ./test_certificados
+cc -std=c11 -Wall -Wextra -Werror -o test_deluxe test/test_deluxe.c && ./test_deluxe
 ```
 
 - `test_certstore` comprueba que el editor del almacén de certificados da, byte a byte, lo mismo

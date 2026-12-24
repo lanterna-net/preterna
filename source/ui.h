@@ -13,6 +13,7 @@ typedef struct {
     bool asking;      // the "restart now?" question is on screen
     const char *busy; // title while something runs, or NULL
     const char *done; // what the last action did, until the restart
+    const char *deluxe; // how the Online Deluxe plugin is, or NULL: not installed
     const char *note; // title of a finished action that needs no restart: log has the details
     const char *update; // newer version on GitHub: the "update now?" question is on screen
     int flag;         // MK8D flag set on the SD, index in COUNTRIES (bandera.h), or -1
