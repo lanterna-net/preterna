@@ -1,17 +1,18 @@
 // Preterna: switches this console from Nintendo mode to Lanterna mode, and back.
 //
-// Lanterna mode is three things on the SD, all read by Atmosphere when the console boots:
+// Lanterna mode is four things on the SD, all read by Atmosphere when the console boots:
 //   1. atmosphere/hosts/<emummc|sysmmc>.txt: Nintendo's server names point to Lanterna's server.
 //      Downloaded from the server itself, over TLS checked against the Lanterna CA only, after
 //      a first line that keeps every other Nintendo name inside the console (hosts.h).
 //   2. atmosphere/contents/0100000000000800/romfs/: this console's own CA store plus the
 //      Lanterna CA. Built here from the console's own system data, so no Nintendo file is
-//      ever downloaded or shared, and certificate checking stays on.
+//      ever downloaded or shared.
 //   3. atmosphere/nro_patches/preterna-navegador/: the console's browser accepts the page that
 //      links the account. It cannot be given a CA, so its check goes off (navegador.h).
+//   4. atmosphere/exefs_patches/preterna-certificados/: the ssl module accepts the server. Atmosphere
+//      does not hand it the store of point 2, so its check goes off too (certificados.h).
 // Whatever was there before is moved to sdmc:/switch/preterna/respaldo and put back by "volver".
-// Atmosphere may not hand that CA store to the ssl module, so in Lanterna mode the app asks the
-// ssl module itself whether it trusts the server (check_trust).
+// In Lanterna mode the app asks the ssl module itself whether it trusts the server (check_trust).
 // It also sets the flag other players see in Mario Kart 8 Deluxe (set_flag, bandera.h), and
 // replaces itself with a newer release from GitHub when the user says yes (offer_update,
 // install_update).
@@ -35,6 +36,7 @@
 #include "bandera.h"
 #include "bold_ttf.h"
 #include "ca_lanterna.h"
+#include "certificados.h"
 #include "certstore.h"
 #include "farol_off_rgba.h"
 #include "farol_on_rgba.h"
@@ -67,6 +69,7 @@
 #define FLAG_FILE FLAG_DIR "/" FLAG_BUILD ".ips"
 #define BROWSER_PARENT "sdmc:/atmosphere/nro_patches"
 #define BROWSER_DIR BROWSER_PARENT "/preterna-navegador"
+#define SSL_DIR FLAG_PARENT "/preterna-certificados"
 
 // Same names as stack/run/build-certstore.py: the ssl module reads either TrustedCerts file.
 static const char *const CS_FILES[] = {"ssl_TrustedCerts.bdf", "ssl_TrustedCerts.Ounce.bdf",
@@ -311,38 +314,55 @@ static void remove_flag(void) {
     rmdir(FLAG_DIR);
 }
 
-static void remove_browser_patches(void) {
+static void remove_patches(void) {
     char path[256];
     for (size_t i = 0; i < N_BROWSER_PATCHES; i++) {
         snprintf(path, sizeof path, BROWSER_DIR "/%s.ips", BROWSER_PATCHES[i].build);
         remove(path);
     }
     rmdir(BROWSER_DIR);
+    for (size_t i = 0; i < N_SSL_PATCHES; i++) {
+        snprintf(path, sizeof path, SSL_DIR "/%s.ips", SSL_PATCHES[i].build);
+        remove(path);
+    }
+    rmdir(SSL_DIR);
 }
 
-// Writes the patches that are missing or different. False: one could not be written.
-static bool put_browser_patches(bool *changed) {
-    unsigned char ips[BROWSER_IPS_SIZE];
+// Writes one patch if it is missing or different. False: it could not be written.
+static bool put_patch(const char *dir, const char *build, const unsigned char *ips, size_t len,
+                      bool *changed) {
     char path[256];
+    Buf now = {0};
+    snprintf(path, sizeof path, "%s/%s.ips", dir, build);
+    bool same = read_file(path, &now) && now.len == len && memcmp(now.data, ips, len) == 0;
+    free(now.data);
+    if (same)
+        return true;
+    if (!write_file(path, ips, len)) {
+        remove(path); // never half a patch
+        return false;
+    }
+    *changed = true;
+    return true;
+}
+
+static bool put_patches(bool *changed) {
+    unsigned char browser[BROWSER_IPS_SIZE], ssl[SSL_IPS_SIZE];
+    bool ok = true;
     *changed = false;
     mkdir_ok(BROWSER_PARENT);
     mkdir_ok(BROWSER_DIR);
-    for (size_t i = 0; i < N_BROWSER_PATCHES; i++) {
-        Buf now = {0};
-        snprintf(path, sizeof path, BROWSER_DIR "/%s.ips", BROWSER_PATCHES[i].build);
-        browser_ips(BROWSER_PATCHES[i].at, ips);
-        bool same = read_file(path, &now) && now.len == sizeof ips &&
-                    memcmp(now.data, ips, sizeof ips) == 0;
-        free(now.data);
-        if (same)
-            continue;
-        if (!write_file(path, ips, sizeof ips)) {
-            remove(path); // never half a patch
-            return false;
-        }
-        *changed = true;
+    for (size_t i = 0; ok && i < N_BROWSER_PATCHES; i++) {
+        browser_ips(BROWSER_PATCHES[i].at, browser);
+        ok = put_patch(BROWSER_DIR, BROWSER_PATCHES[i].build, browser, sizeof browser, changed);
     }
-    return true;
+    mkdir_ok(FLAG_PARENT);
+    mkdir_ok(SSL_DIR);
+    for (size_t i = 0; ok && i < N_SSL_PATCHES; i++) {
+        ssl_ips(SSL_PATCHES[i].at, ssl);
+        ok = put_patch(SSL_DIR, SSL_PATCHES[i].build, ssl, sizeof ssl, changed);
+    }
+    return ok;
 }
 
 // What was there before goes to the backup, and nothing is deleted: on a failure the moves are
@@ -447,8 +467,8 @@ static bool activate(void) {
     }
     if (ok) {
         bool changed;
-        snprintf(path, sizeof path, BROWSER_DIR);
-        ok = put_browser_patches(&changed);
+        snprintf(path, sizeof path, "los parches de sdmc:/atmosphere");
+        ok = put_patches(&changed);
     }
     if (!ok) {
         say("FALLO\nNo se pudo escribir %s. Pulsa Y para dejar todo como estaba.\n", path);
@@ -470,7 +490,7 @@ static bool deactivate(void) {
     }
     bool ok = true;
     remove_flag();
-    remove_browser_patches();
+    remove_patches();
     say("1. Quitando la lista de servidores de Lanterna... ");
     snprintf(path, sizeof path, HOSTS_DIR "/%s", target);
     if (exists(path) && remove(path) != 0) {
@@ -858,15 +878,15 @@ int main(int argc, char **argv) {
     read_mode();
     ui_show(&panel);
     if (panel.active) {
-        // Turned on by a version that did not have the browser patches yet: add them now.
+        // Turned on by a version that did not have all the patches yet: add them now.
         bool changed;
-        if (!put_browser_patches(&changed)) {
+        if (!put_patches(&changed)) {
             panel.failed = true;
-            say("No se pudo escribir en " BROWSER_DIR ". Revisa que la SD tenga espacio libre.\n");
+            say("No se pudieron escribir los parches en la SD. Revisa que tenga espacio libre.\n");
         }
         run_check();
         if (changed && !panel.failed) {
-            panel.done = "Navegador preparado para vincular tu cuenta";
+            panel.done = "Consola preparada para Lanterna";
             panel.asking = true;
             ui_show(&panel);
         }

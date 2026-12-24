@@ -23,6 +23,8 @@ jobs:
         run: cc -std=c11 -Wall -Wextra -Werror -o test_bandera test/test_bandera.c source/bandera.c && ./test_bandera
       - name: The browser patches are well formed
         run: cc -std=c11 -Wall -Wextra -Werror -o test_navegador test/test_navegador.c && ./test_navegador
+      - name: The ssl patches are well formed
+        run: cc -std=c11 -Wall -Wextra -Werror -o test_certificados test/test_certificados.c && ./test_certificados
 
   build:
     needs: test
