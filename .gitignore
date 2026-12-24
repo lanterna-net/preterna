@@ -9,5 +9,6 @@ build/
 test_certstore
 test_bandera
 test_navegador
+test_certificados
 test_update
 test_hosts

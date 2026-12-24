@@ -74,13 +74,14 @@ Si algo no se pudo restaurar, la app lo dice y deja tu respaldo en `switch/prete
 
 ## Qué cambia exactamente
 
-Solo tres cosas de la SD, que Atmosphère lee al arrancar, y una más si eliges una bandera.
+Solo cuatro cosas de la SD, que Atmosphère lee al arrancar, y una más si eliges una bandera.
 
 | Qué | Dónde | Para qué |
 | --- | --- | --- |
 | Lista de servidores | `atmosphere/hosts/emummc.txt` (o `sysmmc.txt` si arrancas en sysMMC) | Primero deja dentro de la consola (`127.0.0.1`) todo nombre que contenga "nintendo". Después manda al servidor de Lanterna los que este atiende. Ningún nombre de Nintendo sale a internet. |
-| Almacén de certificados | `atmosphere/contents/0100000000000800/romfs/` | Hace que la consola confíe en la CA de Lanterna, **sin desactivar la verificación de certificados**. |
-| Navegador de la consola | `atmosphere/nro_patches/preterna-navegador/` | Deja que se abra la página para vincular tu cuenta (sin esto sale el error 2810-1819). **El navegador de la consola deja de verificar certificados** mientras usas Atmosphère: no escribas ahí contraseñas de otros sitios. Los juegos no pasan por él. Vale para los sistemas 22.5.0, 23.0.x, 23.5.0 y 23.6.0. **Volver a Nintendo** lo borra. |
+| Almacén de certificados | `atmosphere/contents/0100000000000800/romfs/` | Agrega la CA de Lanterna a la lista de confianza de la consola. Atmosphère normal no se la entrega al módulo ssl, por eso existe la fila siguiente. |
+| Certificados | `atmosphere/exefs_patches/preterna-certificados/` | Deja que la consola acepte el servidor de Lanterna (sin esto sale 2123-0308 y "Revisar"). Es el mismo parche `disable_ca_verification` que usaban Prelude y OpenPak. **La consola deja de verificar certificados** mientras usas Atmosphère: evita jugar en redes que no conoces, como un wifi público. Tu sistema original no cambia. Vale para los sistemas 22.5.0, 23.0.x, 23.5.0 y 23.6.0. **Volver a Nintendo** lo borra. |
+| Navegador de la consola | `atmosphere/nro_patches/preterna-navegador/` | Deja que se abra la página para vincular tu cuenta (sin esto sale el error 2810-1819). **El navegador de la consola deja de verificar certificados** mientras usas Atmosphère: no escribas ahí contraseñas de otros sitios. Vale para los sistemas 22.5.0, 23.0.x, 23.5.0 y 23.6.0. **Volver a Nintendo** lo borra. |
 | Bandera (opcional) | `atmosphere/exefs_patches/preterna-bandera/` | Un parche de 119 bytes que solo se aplica a Mario Kart 8 Deluxe 4.0.1. **Volver a Nintendo** lo borra. |
 
 - **No se descarga ni se reparte ningún archivo de Nintendo.**
@@ -93,20 +94,18 @@ Solo tres cosas de la SD, que Atmosphère lee al arrancar, y una más si eliges 
 - **El almacén de certificados vale para emuMMC y sysMMC**: Atmosphère usa la misma carpeta
   `atmosphere/contents` en los dos. Lo único que hace es confiar en una CA más. La lista de
   servidores, en cambio, solo cambia el modo en el que abriste la app.
-- **Nada más se toca**: ni sysmodules ni la identidad de la consola.
-- **Atmosphère puede no entregarle este almacén al módulo ssl**, que arranca antes que el menú
-  HOME. Por eso la app comprueba con el propio módulo ssl si la consola acepta el servidor.
+- **Nada más se toca**: no instala sysmodules ni cambia la identidad de la consola.
+- **Se puede tener a la vez que el de Prelude u OpenPak**: los parches de certificados son
+  idénticos. Preterna solo borra los suyos.
 
 ## Si algo falla
 
 - **"No se completó" al descargar la lista**: la consola no tiene internet o el servidor está
   apagado. Mira cómo está en <https://57.156.67.83/estado>.
 - **"Sin respuesta"**: lo mismo. El servidor no contestó a la consola.
-- **"Revisar" (la consola no acepta el certificado de Lanterna)**: reinicia y vuelve a abrir
-  Preterna. Si sigue igual, en tu consola el almacén de certificados no llega al módulo ssl.
-  Las consolas que usaron Prelude tienen el parche de Atmosphère `disable_ca_verification`, y con
-  él sí funciona. Ese parche apaga la verificación de certificados de toda la consola mientras
-  usas Atmosphère, por eso Preterna no lo instala.
+- **"Revisar" (la consola no acepta el certificado de Lanterna)**: abre Preterna 1.4.0 o más
+  nueva y reinicia cuando te lo pida. Si sigue igual, tu sistema no es uno de los de la tabla de
+  arriba.
 - **2810-1819 al vincular la cuenta**: el navegador de la consola no acepta el certificado. Abre
   Preterna 1.3.1 o más nueva y reinicia cuando te lo pida. Si sigue igual, tu sistema no es uno de
   los de la tabla de arriba.
@@ -134,6 +133,7 @@ cc -std=c11 -Wall -Wextra -Werror -o test_hosts test/test_hosts.c source/hosts.c
 cc -std=c11 -Wall -Wextra -Werror -o test_update test/test_update.c source/update.c && ./test_update
 cc -std=c11 -Wall -Wextra -Werror -o test_bandera test/test_bandera.c source/bandera.c && ./test_bandera
 cc -std=c11 -Wall -Wextra -Werror -o test_navegador test/test_navegador.c && ./test_navegador
+cc -std=c11 -Wall -Wextra -Werror -o test_certificados test/test_certificados.c && ./test_certificados
 ```
 
 - `test_certstore` comprueba que el editor del almacén de certificados da, byte a byte, lo mismo
@@ -141,7 +141,7 @@ cc -std=c11 -Wall -Wextra -Werror -o test_navegador test/test_navegador.c && ./t
   sintéticos (`test/fixtures/`), no datos de Nintendo.
 - `test_update` comprueba que solo se ofrece una versión más nueva y bien escrita.
 - `test_bandera` comprueba que el parche de la bandera está bien formado para los 110 países.
-- `test_navegador` comprueba que los parches del navegador están bien formados.
+- `test_navegador` y `test_certificados` comprueban que esos parches están bien formados.
 - `test_hosts` comprueba que la línea que bloquea Nintendo va antes que la lista del servidor.
 - La pantalla (`source/ui.c`) solo usa SDL2, así que también compila en un PC para revisarla.
 - Los dibujos (`data/*.rgba`, `icon.jpg`) salen de `tools/assets.py`, que usa Edge y Pillow.
@@ -153,7 +153,7 @@ cc -std=c11 -Wall -Wextra -Werror -o test_navegador test/test_navegador.c && ./t
 - La idea del parche de banderas es de
   [alyeri/mk8d-country-flags](https://github.com/alyeri/mk8d-country-flags) (licencia MIT), para las
   versiones 3.0.5 y 4.0.0. El de la 4.0.1 se hizo para Preterna.
-- Los puntos del parche del navegador son de
+- Los puntos de los parches del navegador y de certificados son de
   [openpak/switch-patcher](https://github.com/openpak/switch-patcher) (licencia AGPL-3.0).
 - Tipografía [Inter](https://github.com/rsms/inter), con licencia SIL Open Font License 1.1
   (`Inter-LICENSE.txt`).

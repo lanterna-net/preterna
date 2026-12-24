@@ -40,7 +40,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 TARGET		:=	preterna
 APP_TITLE	:=	Preterna
 APP_AUTHOR	:=	SauljuasjuasXD y SagazArias
-APP_VERSION	:=	1.3.1
+APP_VERSION	:=	1.4.0
 BUILD		:=	build
 SOURCES		:=	source
 DATA		:=	data
