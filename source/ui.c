@@ -263,7 +263,7 @@ void ui_show(const Panel *p) {
             tag = (Tag){"Sin respuesta", AMBER, INK};
             snprintf(buf, sizeof buf,
                      "El servidor no respondió%s%s%s. Revisa el internet de la consola y "
-                     "autoriza tu IP en " PAGE_URL " desde esta misma red.",
+                     "entra en tu cuenta en " PAGE_URL " desde esta misma red.",
                      p->code ? " (" : "", p->code ? p->code : "", p->code ? ")" : "");
             body = buf;
         } else {
