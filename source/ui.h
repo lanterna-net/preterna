@@ -6,6 +6,8 @@
 
 typedef enum { CHECK_PENDING, CHECK_OK, CHECK_NO_SERVER, CHECK_UNTRUSTED } Check;
 
+typedef enum { MOD_NONE, MOD_HERE, MOD_OLD, MOD_LATEST } Mod; // MOD_HERE: could not ask GitHub
+
 typedef struct {
     bool active;      // Lanterna mode, according to the state file
     bool emummc;      // this boot is emuMMC
@@ -14,6 +16,12 @@ typedef struct {
     const char *busy; // title while something runs, or NULL
     const char *done; // what the last action did, until the restart
     const char *deluxe; // how the Online Deluxe plugin is, or NULL: not installed
+    Mod mod;            // SSBU Online Deluxe on this SD
+    const char *mod_version; // the latest one on GitHub, or empty
+    bool overclock;     // the mod's overclock is on
+    bool mod_menu;      // its menu is on screen
+    bool ask_mod;       // the "install / update the mod?" question is on screen
+    bool ask_overclock; // the "turn on the overclock?" question is on screen
     const char *note; // title of a finished action that needs no restart: log has the details
     const char *update; // newer version on GitHub: the "update now?" question is on screen
     int flag;         // MK8D flag set on the SD, index in COUNTRIES (bandera.h), or -1

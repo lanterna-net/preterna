@@ -186,13 +186,13 @@ static void shade(void) {
     SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_NONE);
 }
 
-static void question(const char *title, const char *body, const char *yes) {
+static void question(const char *title, const char *body, const char *yes, const char *no) {
     shade();
     round_rect(320, 196, 640, 300, 28, ROW);
     int y = 236 + text(BOLD, 32, TEXT, title, 360, 236, 560).y + 10;
     text(REGULAR, 19, SOFT, body, 360, y, 560);
     button(360, 392, 272, "A", yes, true);
-    button(648, 392, 272, "B", "Más tarde", false);
+    button(648, 392, 272, "B", no, false);
 }
 
 static void hint(int *x, int y, const char *g, const char *label) {
@@ -223,6 +223,38 @@ static void flag_list(const Panel *p) {
     hint(&x, 628, "A", "Elegir");
     hint(&x, 628, "B", "Cancelar");
     text(REGULAR, 16, MUTED, "Izquierda y derecha: avanzar más", x, 642 - height(REGULAR, 16) / 2, 0);
+}
+
+// SSBU Online Deluxe: install or update, its overclock, uninstall.
+static void mod_menu(const Panel *p) {
+    char state[96];
+    bool here = p->mod != MOD_NONE;
+    const char *version = p->mod_version ? p->mod_version : "";
+    snprintf(state, sizeof state, "%s%s",
+             p->mod == MOD_NONE     ? "No está instalado"
+             : p->mod == MOD_OLD    ? "Instalado. Hay una versión nueva: "
+             : p->mod == MOD_LATEST ? "Instalado y al día: "
+                                    : "Instalado",
+             p->mod == MOD_OLD || p->mod == MOD_LATEST ? version : "");
+    const Action acts[3] = {
+        {"A", !here ? "Instalar" : p->mod == MOD_OLD ? "Actualizar" : "Volver a instalar",
+         "Se descarga de GitHub, de sus autores", NULL, PRIMARY},
+        {"X", p->overclock ? "Overclock: activado" : "Overclock: apagado",
+         p->overclock           ? "Púlsalo para apagarlo"
+         : p->mod == MOD_LATEST ? "Púlsalo para activarlo. Más calor y más batería"
+         : here                 ? "Primero actualiza el mod"
+                                : "Primero instala el mod",
+         NULL, p->overclock || p->mod == MOD_LATEST ? NORMAL : OFF},
+        {"Y", "Desinstalar", "Quita el mod. Tus otros mods se quedan", NULL, here ? NORMAL : OFF},
+    };
+    shade();
+    round_rect(336, 96, 608, 528, 28, CARD);
+    text(BOLD, 32, TEXT, "SSBU Online Deluxe", 376, 124, 0);
+    text(REGULAR, 17, p->mod == MOD_OLD ? AMBER : MUTED, state, 376, 172, 0);
+    for (int i = 0; i < 3; i++)
+        row(376, 220 + 102 * i, &acts[i]);
+    int x = 376;
+    hint(&x, 560, "B", "Cerrar");
 }
 
 void ui_show(const Panel *p) {
@@ -278,21 +310,27 @@ void ui_show(const Panel *p) {
     }
 
     bool on = p->active;
-    Action acts[4] = {
+    Action acts[5] = {
         on ? (Action){"A", "Actualizar servidores", "Por si ocurren cambios en el servidor",
                       "Actualizar", PRIMARY}
            : (Action){"A", "Cambiar a Lanterna", "Conecta la consola a los servidores de Lanterna",
                       "Cambiar a Lanterna", PRIMARY},
         {"X", "Cambiar bandera", "La que ven los demás en Mario Kart 8", "Bandera", NORMAL},
+        {"−", "SSBU Online Deluxe",
+         p->mod == MOD_NONE  ? "Menos lag en Smash. No está instalado"
+         : p->mod == MOD_OLD ? "Hay una versión nueva del mod"
+         : p->overclock      ? "Instalado, con overclock"
+                             : "Instalado, sin overclock",
+         "Deluxe", NORMAL},
         on ? (Action){"Y", "Volver a Nintendo", "Quita Lanterna y deja todo como estaba",
                       "Volver a Nintendo", NORMAL}
            : (Action){"Y", "Volver a Nintendo", "Ya estás en modo Nintendo", NULL, OFF},
         {"+", "Salir", "Los cambios se aplican al reiniciar", "Salir", NORMAL},
     };
-    int n = 4;
-    if (!on) { // the flag is for playing on Lanterna
-        acts[1] = acts[2];
-        acts[2] = acts[3];
+    int n = 5;
+    if (!on) { // the flag and the mod are for playing on Lanterna
+        acts[1] = acts[3];
+        acts[2] = acts[4];
         n = 3;
     }
     for (int i = 0; p->busy && i < n; i++)
@@ -356,13 +394,31 @@ void ui_show(const Panel *p) {
     }
     if (p->picking) {
         flag_list(p);
+    } else if (p->ask_mod && p->mod == MOD_NONE) {
+        question("¿Instalar Online Deluxe?",
+                 "Es un mod que baja el lag de Smash en línea. Queda listo para Quickplay y arenas de "
+                 "Lanterna. También puedes hacerlo después, con el botón −.",
+                 "Instalar", "Más tarde");
+    } else if (p->ask_mod) {
+        snprintf(buf, sizeof buf,
+                 "Ya salió la %s del mod de Smash. Para jugar con sus opciones, tus amigos también "
+                 "tienen que actualizarlo. Puedes hacerlo después, con el botón −.",
+                 p->mod_version);
+        question("¿Actualizar Online Deluxe?", buf, "Actualizar", "Más tarde");
     } else if (p->asking && p->done) {
         snprintf(buf, sizeof buf, "%s. Los cambios se aplican al reiniciar.", p->done);
-        question("¿Reiniciar la consola ahora?", buf, "Reiniciar ahora");
+        question("¿Reiniciar la consola ahora?", buf, "Reiniciar ahora", "Más tarde");
     } else if (p->update) {
         snprintf(buf, sizeof buf, "Ya salió Preterna %s y tienes la " VERSION
                  ". Se descarga de GitHub y la app se vuelve a abrir.", p->update);
-        question("¿Actualizar Preterna?", buf, "Actualizar");
+        question("¿Actualizar Preterna?", buf, "Actualizar", "Más tarde");
+    } else if (p->ask_overclock) {
+        question("¿Activar el overclock?",
+                 "En las partidas sube el procesador y la gráfica; la RAM no pasa de su velocidad "
+                 "oficial. Va más fluido, pero calienta más y gasta más batería. Es experimental.",
+                 "Activar", "Cancelar");
+    } else if (p->mod_menu) {
+        mod_menu(p);
     }
     SDL_RenderPresent(R);
 }

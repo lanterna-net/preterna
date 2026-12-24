@@ -12,7 +12,8 @@
 //   4. atmosphere/exefs_patches/preterna-certificados/: the ssl module accepts the server. Atmosphere
 //      does not hand it the store of point 2, so its check goes off too (certificados.h).
 // If SSBU Online Deluxe is installed, its plugin is also told that Lanterna is a server where it may
-// work in Quickplay (put_deluxe, deluxe.h).
+// work in Quickplay (put_deluxe, deluxe.h). The app offers to install or update that mod, and has a
+// menu for it and its overclock (deluxe_mod.h).
 // Whatever was there before is moved to sdmc:/switch/preterna/respaldo and put back by "volver".
 // In Lanterna mode the app asks the ssl module itself whether it trusts the server (check_trust).
 // It also sets the flag other players see in Mario Kart 8 Deluxe (set_flag, bandera.h), and
@@ -41,6 +42,7 @@
 #include "certificados.h"
 #include "certstore.h"
 #include "deluxe.h"
+#include "deluxe_mod.h"
 #include "farol_off_rgba.h"
 #include "farol_on_rgba.h"
 #include "hosts.h"
@@ -73,20 +75,18 @@
 #define BROWSER_PARENT "sdmc:/atmosphere/nro_patches"
 #define BROWSER_DIR BROWSER_PARENT "/preterna-navegador"
 #define SSL_DIR FLAG_PARENT "/preterna-certificados"
-#define DELUXE_FILE                                                                                \
-    "sdmc:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libssbusync.nro"
+#define DELUXE_FILE DELUXE_PLUGINS "/libssbusync.nro"
 #define DELUXE_TMP BASE "/libssbusync.tmp" // not next to it: Skyline loads whatever is there
 #define DELUXE_OLD BASE "/libssbusync.old"
+#define DELUXE_NO BASE "/deluxe-no.txt" // the version of the mod the player said "later" to
+#define DELUXE_API "https://api.github.com/repos/saad-script/ssbu-online-deluxe/releases/latest"
+#define SMASH_ID 0x01006A800016E000ULL
+#define MAX_FILE (8 << 20) // the biggest one is the mod's downloads, 2 MB
 
 // Same names as stack/run/build-certstore.py: the ssl module reads either TrustedCerts file.
 static const char *const CS_FILES[] = {"ssl_TrustedCerts.bdf", "ssl_TrustedCerts.Ounce.bdf",
                                        "ssl_CaFingerprints.bdf"};
 static const char *const HOSTS_NAMES[] = {"emummc.txt", "sysmmc.txt", "default.txt"};
-
-typedef struct {
-    unsigned char *data;
-    size_t len;
-} Buf;
 
 static Panel panel;        // what the screen shows (ui.h)
 static char log_buf[4096]; // what the running action has said so far
@@ -112,10 +112,10 @@ static bool read_file(const char *path, Buf *b) {
     if (!f)
         return false;
     b->len = 0;
-    b->data = malloc(1 << 20);
+    b->data = malloc(MAX_FILE);
     if (b->data)
-        b->len = fread(b->data, 1, 1 << 20, f);
-    bool ok = b->data && !ferror(f) && feof(f); // a CA store is a few hundred KB at most
+        b->len = fread(b->data, 1, MAX_FILE, f);
+    bool ok = b->data && !ferror(f) && feof(f);
     fclose(f);
     if (!ok) {
         free(b->data);
@@ -171,7 +171,7 @@ static bool read_state(char *name, size_t size) {
 static size_t collect(char *p, size_t size, size_t n, void *user) {
     Buf *b = user;
     size_t add = size * n;
-    if (b->len + add > 64 * 1024) // a hosts file is a few hundred bytes
+    if (b->len + add > MAX_FILE)
         return 0;
     unsigned char *grown = realloc(b->data, b->len + add + 1);
     if (!grown)
@@ -716,33 +716,6 @@ static void move_pick(u64 buttons) {
     }
 }
 
-// A: switch to Lanterna (or refresh its list). Y: back to Nintendo. Then: restart now?
-static void run(bool lanterna) {
-    bool was_active = panel.active;
-    log_buf[0] = 0;
-    panel.failed = false;
-    panel.done = NULL;
-    panel.note = NULL;
-    panel.busy = !lanterna ? "Volviendo a Nintendo…"
-                 : was_active ? "Actualizando los servidores…"
-                              : "Cambiando a Lanterna…";
-    ui_show(&panel);
-    bool ok = lanterna ? activate() : deactivate();
-    if (ok && lanterna)
-        put_deluxe(true);
-    panel.busy = NULL;
-    read_mode();
-    if (ok) {
-        panel.done = !lanterna ? "Modo Nintendo restaurado"
-                     : was_active ? "Servidores actualizados"
-                                  : "Modo Lanterna activado";
-        panel.asking = true;
-    } else {
-        panel.failed = true;
-    }
-    ui_show(&panel);
-}
-
 static char self_path[256]; // this .nro on the SD, or empty: then it cannot replace itself
 static char new_version[16];
 static unsigned char new_sha[SHA256_HASH_SIZE];
@@ -872,6 +845,170 @@ static bool install_update(void) {
     return false;
 }
 
+static unsigned char mod_sha[SHA256_HASH_SIZE]; // of the mod's latest version, if mod_tag is set
+static char mod_tag[16];
+
+static void read_mod(void) {
+    unsigned char sha[SHA256_HASH_SIZE];
+    Buf b = {0};
+    panel.overclock = overclock_is_on();
+    panel.mod_version = mod_tag;
+    panel.mod = MOD_NONE;
+    if (!exists(DELUXE_PLUGINS "/" DELUXE_PLUGIN))
+        return;
+    panel.mod = MOD_HERE;
+    if (mod_tag[0] && read_file(DELUXE_PLUGINS "/" DELUXE_PLUGIN, &b)) {
+        sha256CalculateHash(sha, b.data, b.len);
+        panel.mod = memcmp(sha, mod_sha, sizeof sha) == 0 ? MOD_LATEST : MOD_OLD;
+    }
+    free(b.data);
+}
+
+static bool have_smash(void) {
+    bool have = false;
+    if (R_FAILED(nsInitialize()))
+        return false;
+    if (R_FAILED(nsIsAnyApplicationEntityInstalled(SMASH_ID, &have)))
+        have = false;
+    nsExit();
+    return have;
+}
+
+// At start: is the mod missing or old? Asked once per version; without an answer from GitHub, never.
+static void offer_mod(void) {
+    Buf text = {0}, no = {0};
+    CURL *c = github(DELUXE_API, 10);
+    if (c) {
+        curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, collect);
+        curl_easy_setopt(c, CURLOPT_WRITEDATA, &text);
+        if (curl_easy_perform(c) != CURLE_OK || !text.data ||
+            !deluxe_latest((const char *)text.data, mod_tag, mod_sha))
+            mod_tag[0] = 0;
+        curl_easy_cleanup(c);
+    }
+    free(text.data);
+    read_mod();
+    bool said_no = read_file(DELUXE_NO, &no) && no.len == strlen(mod_tag) &&
+                   memcmp(no.data, mod_tag, no.len) == 0;
+    free(no.data);
+    panel.ask_mod = mod_tag[0] && !said_no &&
+                    (panel.mod == MOD_OLD || (panel.mod == MOD_NONE && have_smash()));
+    ui_show(&panel);
+}
+
+// A: switch to Lanterna (or refresh its list). Y: back to Nintendo. Then: restart now?
+static void run(bool lanterna) {
+    bool was_active = panel.active;
+    log_buf[0] = 0;
+    panel.failed = false;
+    panel.done = NULL;
+    panel.note = NULL;
+    panel.busy = !lanterna ? "Volviendo a Nintendo…"
+                 : was_active ? "Actualizando los servidores…"
+                              : "Cambiando a Lanterna…";
+    ui_show(&panel);
+    bool ok = lanterna ? activate() : deactivate();
+    if (ok && lanterna)
+        put_deluxe(true);
+    if (ok && lanterna && !was_active)
+        offer_mod();
+    panel.busy = NULL;
+    read_mode();
+    if (ok) {
+        panel.done = !lanterna ? "Modo Nintendo restaurado"
+                     : was_active ? "Servidores actualizados"
+                                  : "Modo Lanterna activado";
+        panel.asking = true;
+    } else {
+        panel.failed = true;
+    }
+    ui_show(&panel);
+}
+
+static void start_mod(const char *busy) {
+    log_buf[0] = 0;
+    panel.failed = panel.mod_menu = panel.ask_mod = panel.ask_overclock = false;
+    panel.note = NULL;
+    panel.busy = busy;
+    ui_show(&panel);
+}
+
+static void end_mod(const char *error, const char *done) {
+    panel.busy = NULL;
+    log_buf[0] = 0;
+    read_mod();
+    put_deluxe(true);
+    if (error) {
+        panel.failed = true;
+        panel.asking = false; // so that this can be read
+        say("%s%s\n", error, panel.done ? "\n\nSigue pendiente reiniciar por el cambio anterior." : "");
+    } else {
+        panel.done = done;
+        panel.asking = true;
+    }
+    ui_show(&panel);
+}
+
+// Each "owner/repo/..." of GitHub into memory. What went wrong, or NULL.
+static const char *fetch(const char *const *files, int n, Buf *out) {
+    static char error[160];
+    char url[256];
+    for (int i = 0; i < n; i++) {
+        snprintf(log_buf, sizeof log_buf, "Descargando de GitHub: %d de %d", i + 1, n);
+        ui_show(&panel);
+        snprintf(url, sizeof url, "https://github.com/%s", files[i]);
+        CURL *c = github(url, 300);
+        CURLcode r = CURLE_FAILED_INIT;
+        if (c) {
+            curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, collect);
+            curl_easy_setopt(c, CURLOPT_WRITEDATA, &out[i]);
+            r = curl_easy_perform(c);
+            curl_easy_cleanup(c);
+        }
+        if (r != CURLE_OK) {
+            snprintf(error, sizeof error, "No se pudo descargar (%s). No se cambió nada.",
+                     curl_easy_strerror(r));
+            return error;
+        }
+    }
+    snprintf(log_buf, sizeof log_buf, "Copiando a la SD…");
+    ui_show(&panel);
+    return NULL;
+}
+
+static void install_mod(void) {
+    Buf files[N_DELUXE_DOWNLOADS] = {0};
+    bool had = panel.mod != MOD_NONE;
+    start_mod(had ? "Actualizando Online Deluxe…" : "Instalando Online Deluxe…");
+    const char *error = fetch(DELUXE_DOWNLOADS, N_DELUXE_DOWNLOADS, files);
+    if (!error)
+        error = deluxe_install(files);
+    for (int i = 0; i < N_DELUXE_DOWNLOADS; i++)
+        free(files[i].data);
+    end_mod(error, had ? "Online Deluxe actualizado" : "Online Deluxe instalado");
+}
+
+static void set_overclock(bool on) {
+    Buf files[N_OVERCLOCK_DOWNLOADS] = {0};
+    start_mod(on ? "Activando el overclock…" : "Apagando el overclock…");
+    const char *error = on ? overclock_blocked() : overclock_off();
+    if (on && !error)
+        error = fetch(OVERCLOCK_DOWNLOADS, N_OVERCLOCK_DOWNLOADS, files);
+    if (on && !error)
+        error = overclock_on(files);
+    for (int i = 0; i < N_OVERCLOCK_DOWNLOADS; i++)
+        free(files[i].data);
+    end_mod(error, on ? "Overclock activado" : "Overclock apagado");
+}
+
+static void uninstall_mod(void) {
+    start_mod("Desinstalando Online Deluxe…");
+    const char *error = deluxe_uninstall();
+    if (!error)
+        write_file(DELUXE_NO, mod_tag, strlen(mod_tag)); // do not offer it again right away
+    end_mod(error, "Online Deluxe desinstalado");
+}
+
 static void restart_console(void) {
     Result rc = spsmInitialize();
     if (R_SUCCEEDED(rc)) {
@@ -935,6 +1072,8 @@ int main(int argc, char **argv) {
         }
     }
     offer_update(argc > 0 ? argv[0] : NULL);
+    if (panel.active && !panel.update) // a newer app asks for itself
+        offer_mod();
     PadRepeater repeat;
     padRepeaterInitialize(&repeat, 20, 4);
 
@@ -945,7 +1084,15 @@ int main(int argc, char **argv) {
         padRepeaterUpdate(&repeat, padGetButtons(&pad) &
                                        (HidNpadButton_AnyUp | HidNpadButton_AnyDown |
                                         HidNpadButton_AnyLeft | HidNpadButton_AnyRight));
-        if (panel.asking) {
+        if (panel.ask_mod) {
+            if (down & HidNpadButton_A) {
+                install_mod();
+            } else if (down & HidNpadButton_B) {
+                panel.ask_mod = false;
+                write_file(DELUXE_NO, mod_tag, strlen(mod_tag));
+                ui_show(&panel);
+            }
+        } else if (panel.asking) {
             if (down & HidNpadButton_A) {
                 restart_console();
             } else if (down & HidNpadButton_B) {
@@ -958,6 +1105,27 @@ int main(int argc, char **argv) {
                     break;
             } else if (down & HidNpadButton_B) {
                 panel.update = NULL;
+                ui_show(&panel);
+            }
+        } else if (panel.ask_overclock) {
+            if (down & HidNpadButton_A) {
+                set_overclock(true);
+            } else if (down & HidNpadButton_B) {
+                panel.ask_overclock = false; // back to the menu
+                ui_show(&panel);
+            }
+        } else if (panel.mod_menu) {
+            if (down & HidNpadButton_A) {
+                install_mod();
+            } else if ((down & HidNpadButton_X) && panel.overclock) {
+                set_overclock(false);
+            } else if ((down & HidNpadButton_X) && panel.mod == MOD_LATEST) {
+                panel.ask_overclock = true;
+                ui_show(&panel);
+            } else if ((down & HidNpadButton_Y) && panel.mod != MOD_NONE) {
+                uninstall_mod();
+            } else if (down & HidNpadButton_B) {
+                panel.mod_menu = false;
                 ui_show(&panel);
             }
         } else if (panel.picking) {
@@ -974,6 +1142,10 @@ int main(int argc, char **argv) {
         } else if (!panel.busy && panel.active && (down & HidNpadButton_X)) {
             panel.picking = true;
             panel.pick = panel.flag;
+            ui_show(&panel);
+        } else if (!panel.busy && panel.active && (down & HidNpadButton_Minus)) {
+            read_mod();
+            panel.mod_menu = true;
             ui_show(&panel);
         } else if (!panel.busy && (down & HidNpadButton_A)) {
             run(true);
