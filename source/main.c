@@ -1,12 +1,14 @@
 // Preterna: switches this console from Nintendo mode to Lanterna mode, and back.
 //
-// Lanterna mode is two things on the SD, both read by Atmosphere when the console boots:
+// Lanterna mode is three things on the SD, all read by Atmosphere when the console boots:
 //   1. atmosphere/hosts/<emummc|sysmmc>.txt: Nintendo's server names point to Lanterna's server.
 //      Downloaded from the server itself, over TLS checked against the Lanterna CA only, after
 //      a first line that keeps every other Nintendo name inside the console (hosts.h).
 //   2. atmosphere/contents/0100000000000800/romfs/: this console's own CA store plus the
 //      Lanterna CA. Built here from the console's own system data, so no Nintendo file is
 //      ever downloaded or shared, and certificate checking stays on.
+//   3. atmosphere/nro_patches/preterna-navegador/: the console's browser accepts the page that
+//      links the account. It cannot be given a CA, so its check goes off (navegador.h).
 // Whatever was there before is moved to sdmc:/switch/preterna/respaldo and put back by "volver".
 // Atmosphere may not hand that CA store to the ssl module, so in Lanterna mode the app asks the
 // ssl module itself whether it trusts the server (check_trust).
@@ -38,6 +40,7 @@
 #include "farol_on_rgba.h"
 #include "hosts.h"
 #include "marca_rgba.h"
+#include "navegador.h"
 #include "preterna.h"
 #include "regular_ttf.h"
 #include "semibold_ttf.h"
@@ -62,6 +65,8 @@
 #define FLAG_PARENT "sdmc:/atmosphere/exefs_patches"
 #define FLAG_DIR FLAG_PARENT "/preterna-bandera"
 #define FLAG_FILE FLAG_DIR "/" FLAG_BUILD ".ips"
+#define BROWSER_PARENT "sdmc:/atmosphere/nro_patches"
+#define BROWSER_DIR BROWSER_PARENT "/preterna-navegador"
 
 // Same names as stack/run/build-certstore.py: the ssl module reads either TrustedCerts file.
 static const char *const CS_FILES[] = {"ssl_TrustedCerts.bdf", "ssl_TrustedCerts.Ounce.bdf",
@@ -212,8 +217,7 @@ static bool download_hosts(Buf *out) {
     bool ok = false;
     if (r != CURLE_OK)
         say("FALLO\n%s\n\nRevisa que la consola tenga internet y que creaste tu cuenta (o "
-            "autorizaste tu IP) en " PAGE_URL " desde esta misma red: el servidor solo atiende "
-            "IPs autorizadas.\n",
+            "entraste en ella) en " PAGE_URL " desde esta misma red.\n",
             curl_easy_strerror(r));
     else if (!hosts_look_right(&list))
         say("FALLO\nLo que llegó del servidor no parece una lista de hosts. No se cambió nada.\n");
@@ -305,6 +309,40 @@ static bool remove_known_certstore(void) {
 static void remove_flag(void) {
     remove(FLAG_FILE);
     rmdir(FLAG_DIR);
+}
+
+static void remove_browser_patches(void) {
+    char path[256];
+    for (size_t i = 0; i < N_BROWSER_PATCHES; i++) {
+        snprintf(path, sizeof path, BROWSER_DIR "/%s.ips", BROWSER_PATCHES[i].build);
+        remove(path);
+    }
+    rmdir(BROWSER_DIR);
+}
+
+// Writes the patches that are missing or different. False: one could not be written.
+static bool put_browser_patches(bool *changed) {
+    unsigned char ips[BROWSER_IPS_SIZE];
+    char path[256];
+    *changed = false;
+    mkdir_ok(BROWSER_PARENT);
+    mkdir_ok(BROWSER_DIR);
+    for (size_t i = 0; i < N_BROWSER_PATCHES; i++) {
+        Buf now = {0};
+        snprintf(path, sizeof path, BROWSER_DIR "/%s.ips", BROWSER_PATCHES[i].build);
+        browser_ips(BROWSER_PATCHES[i].at, ips);
+        bool same = read_file(path, &now) && now.len == sizeof ips &&
+                    memcmp(now.data, ips, sizeof ips) == 0;
+        free(now.data);
+        if (same)
+            continue;
+        if (!write_file(path, ips, sizeof ips)) {
+            remove(path); // never half a patch
+            return false;
+        }
+        *changed = true;
+    }
+    return true;
 }
 
 // What was there before goes to the backup, and nothing is deleted: on a failure the moves are
@@ -407,6 +445,11 @@ static bool activate(void) {
         snprintf(path, sizeof path, CS_ROMFS "/%s", CS_FILES[2]);
         ok = write_file(path, fps.data, fps.len);
     }
+    if (ok) {
+        bool changed;
+        snprintf(path, sizeof path, BROWSER_DIR);
+        ok = put_browser_patches(&changed);
+    }
     if (!ok) {
         say("FALLO\nNo se pudo escribir %s. Pulsa Y para dejar todo como estaba.\n", path);
         goto out;
@@ -427,6 +470,7 @@ static bool deactivate(void) {
     }
     bool ok = true;
     remove_flag();
+    remove_browser_patches();
     say("1. Quitando la lista de servidores de Lanterna... ");
     snprintf(path, sizeof path, HOSTS_DIR "/%s", target);
     if (exists(path) && remove(path) != 0) {
@@ -813,8 +857,20 @@ int main(int argc, char **argv) {
     panel.log = log_buf;
     read_mode();
     ui_show(&panel);
-    if (panel.active)
+    if (panel.active) {
+        // Turned on by a version that did not have the browser patches yet: add them now.
+        bool changed;
+        if (!put_browser_patches(&changed)) {
+            panel.failed = true;
+            say("No se pudo escribir en " BROWSER_DIR ". Revisa que la SD tenga espacio libre.\n");
+        }
         run_check();
+        if (changed && !panel.failed) {
+            panel.done = "Navegador preparado para vincular tu cuenta";
+            panel.asking = true;
+            ui_show(&panel);
+        }
+    }
     offer_update(argc > 0 ? argv[0] : NULL);
     PadRepeater repeat;
     padRepeaterInitialize(&repeat, 20, 4);

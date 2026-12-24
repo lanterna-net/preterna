@@ -13,10 +13,7 @@ Así ya no hace falta que nadie te pase archivos para la SD.
 - Una Switch con **Atmosphère** (mejor en emuMMC).
 - **Tu cuenta de Lanterna.** Créala en <https://57.156.67.83/> con el código de invitación que
   te pasa Sagaz.
-  - Hazlo **desde la misma red** (el mismo wifi) en la que está la Switch: el servidor solo
-    atiende las IP autorizadas, y al crear la cuenta se autoriza la tuya.
-  - Si tu IP cambia (al reiniciar el router, por ejemplo), entra en la misma página y usa
-    "Ya tengo cuenta: autorizar mi IP".
+  - Hazlo **desde la misma red** (el mismo wifi) en la que está la Switch.
 - Los juegos en la misma versión que los de los demás: **SSBU 13.0.5** y **MK8D 4.0.1**.
 
 ## Activar el modo Lanterna
@@ -74,12 +71,13 @@ Si algo no se pudo restaurar, la app lo dice y deja tu respaldo en `switch/prete
 
 ## Qué cambia exactamente
 
-Solo dos cosas de la SD, que Atmosphère lee al arrancar, y una más si eliges una bandera.
+Solo tres cosas de la SD, que Atmosphère lee al arrancar, y una más si eliges una bandera.
 
 | Qué | Dónde | Para qué |
 | --- | --- | --- |
 | Lista de servidores | `atmosphere/hosts/emummc.txt` (o `sysmmc.txt` si arrancas en sysMMC) | Primero deja dentro de la consola (`127.0.0.1`) todo nombre que contenga "nintendo". Después manda al servidor de Lanterna los que este atiende. Ningún nombre de Nintendo sale a internet. |
 | Almacén de certificados | `atmosphere/contents/0100000000000800/romfs/` | Hace que la consola confíe en la CA de Lanterna, **sin desactivar la verificación de certificados**. |
+| Navegador de la consola | `atmosphere/nro_patches/preterna-navegador/` | Deja que se abra la página para vincular tu cuenta (sin esto sale el error 2810-1819). **El navegador de la consola deja de verificar certificados** mientras usas Atmosphère: no escribas ahí contraseñas de otros sitios. Los juegos no pasan por él. Vale para los sistemas 22.5.0, 23.0.x, 23.5.0 y 23.6.0. **Volver a Nintendo** lo borra. |
 | Bandera (opcional) | `atmosphere/exefs_patches/preterna-bandera/` | Un parche de 119 bytes que solo se aplica a Mario Kart 8 Deluxe 4.0.1. **Volver a Nintendo** lo borra. |
 
 - **No se descarga ni se reparte ningún archivo de Nintendo.**
@@ -98,15 +96,17 @@ Solo dos cosas de la SD, que Atmosphère lee al arrancar, y una más si eliges u
 
 ## Si algo falla
 
-- **"No se completó" al descargar la lista**: la consola no tiene internet o tu IP no está
-  autorizada. Entra en <https://57.156.67.83/> **desde la misma red** y usa "Ya tengo cuenta:
-  autorizar mi IP".
+- **"No se completó" al descargar la lista**: la consola no tiene internet o el servidor no
+  conoce tu red. Entra en tu cuenta en <https://57.156.67.83/> **desde la misma red**.
 - **"Sin respuesta"**: lo mismo. El servidor no contestó a la consola.
 - **"Revisar" (la consola no acepta el certificado de Lanterna)**: reinicia y vuelve a abrir
   Preterna. Si sigue igual, en tu consola el almacén de certificados no llega al módulo ssl.
   Las consolas que usaron Prelude tienen el parche de Atmosphère `disable_ca_verification`, y con
   él sí funciona. Ese parche apaga la verificación de certificados de toda la consola mientras
   usas Atmosphère, por eso Preterna no lo instala.
+- **2810-1819 al vincular la cuenta**: el navegador de la consola no acepta el certificado. Abre
+  Preterna 1.3.1 o más nueva y reinicia cuando te lo pida. Si sigue igual, tu sistema no es uno de
+  los de la tabla de arriba.
 - **"Ya hay un respaldo anterior"**: quedó un respaldo de una vez anterior en
   `switch/preterna/respaldo/`. Revisa qué hay, devuelve tus archivos a su sitio y borra la
   carpeta.
@@ -130,6 +130,7 @@ cc -std=c11 -Wall -Wextra -Werror -o test_certstore test/test_certstore.c source
 cc -std=c11 -Wall -Wextra -Werror -o test_hosts test/test_hosts.c source/hosts.c && ./test_hosts
 cc -std=c11 -Wall -Wextra -Werror -o test_update test/test_update.c source/update.c && ./test_update
 cc -std=c11 -Wall -Wextra -Werror -o test_bandera test/test_bandera.c source/bandera.c && ./test_bandera
+cc -std=c11 -Wall -Wextra -Werror -o test_navegador test/test_navegador.c && ./test_navegador
 ```
 
 - `test_certstore` comprueba que el editor del almacén de certificados da, byte a byte, lo mismo
@@ -137,6 +138,7 @@ cc -std=c11 -Wall -Wextra -Werror -o test_bandera test/test_bandera.c source/ban
   sintéticos (`test/fixtures/`), no datos de Nintendo.
 - `test_update` comprueba que solo se ofrece una versión más nueva y bien escrita.
 - `test_bandera` comprueba que el parche de la bandera está bien formado para los 110 países.
+- `test_navegador` comprueba que los parches del navegador están bien formados.
 - `test_hosts` comprueba que la línea que bloquea Nintendo va antes que la lista del servidor.
 - La pantalla (`source/ui.c`) solo usa SDL2, así que también compila en un PC para revisarla.
 - Los dibujos (`data/*.rgba`, `icon.jpg`) salen de `tools/assets.py`, que usa Edge y Pillow.
@@ -148,5 +150,7 @@ cc -std=c11 -Wall -Wextra -Werror -o test_bandera test/test_bandera.c source/ban
 - La idea del parche de banderas es de
   [alyeri/mk8d-country-flags](https://github.com/alyeri/mk8d-country-flags) (licencia MIT), para las
   versiones 3.0.5 y 4.0.0. El de la 4.0.1 se hizo para Preterna.
+- Los puntos del parche del navegador son de
+  [openpak/switch-patcher](https://github.com/openpak/switch-patcher) (licencia AGPL-3.0).
 - Tipografía [Inter](https://github.com/rsms/inter), con licencia SIL Open Font License 1.1
   (`Inter-LICENSE.txt`).

@@ -8,5 +8,6 @@ build/
 *.map
 test_certstore
 test_bandera
+test_navegador
 test_update
 test_hosts
