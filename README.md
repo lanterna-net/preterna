@@ -20,7 +20,8 @@ Así ya no hace falta que nadie te pase archivos para la SD.
 1. Descarga `preterna.nro` de [Releases](../../releases/tag/latest) y cópialo en la carpeta
    `switch/` de la SD.
 2. En la consola, abre el menú de homebrew (el Álbum) y entra en **Preterna**.
-3. Pulsa **A (Cambiar a Lanterna)**. La app:
+3. Elige **Cambiar a Lanterna**: te mueves con el joystick o la cruceta, **A** elige y **B** vuelve.
+   La app:
    1. descarga la lista de servidores de Lanterna y le pone delante una línea que deja dentro de
       la consola cualquier otro nombre de Nintendo;
    2. prepara el almacén de certificados **con los de tu propia consola** y le añade la CA de
@@ -47,12 +48,12 @@ Cada vez que abres Preterna en modo Lanterna, la app le pide al módulo ssl de l
 usan los juegos) que verifique el servidor. **Listo** (verde) quiere decir que la consola lo
 acepta; **Revisar** (rojo), que no: mira [Si algo falla](#si-algo-falla).
 
-**Cambiar bandera (X)** elige el país que los demás ven junto a tu nombre en Mario Kart 8 Deluxe.
+**Cambiar bandera** elige el país que los demás ven junto a tu nombre en Mario Kart 8 Deluxe.
 No pide cuenta ni contraseña. Cierra el juego y vuelve a entrar para que se aplique; no hace falta
 reiniciar la consola. Solo funciona con la versión 4.0.1 y no cambia el país de tu cuenta.
 
-Por si ocurren cambios en el servidor, vuelve a abrir la app y pulsa **A (Actualizar
-servidores)**. La app te pregunta si reiniciar.
+Por si ocurren cambios en el servidor, vuelve a abrir la app y elige **Actualizar
+servidores**. La app te pregunta si reiniciar.
 
 ## Actualizar la app
 
@@ -61,9 +62,40 @@ app se vuelve a abrir, **B** lo deja para otro día. Solo reemplaza su propio `.
 descargado coincide con el SHA-256 de la versión publicada. Las versiones 1.1.1 y anteriores no lo
 traen: hay que copiar esta a mano una vez.
 
+## SSBU Online Deluxe
+
+[SSBU Online Deluxe](https://github.com/saad-script/ssbu-online-deluxe) es un mod que baja el lag de
+Smash en línea. Con el modo Lanterna activo, Preterna te pregunta al abrirse si quieres
+**instalarlo** (si tienes Smash y no el mod) o **actualizarlo** (si salió una versión nueva). Queda
+adaptado a Lanterna, para Quickplay y para arenas. Si dices **Más tarde**, no vuelve a preguntar
+hasta la siguiente versión.
+
+En **SSBU Online Deluxe** está su menú:
+
+- **Instalar**: instalarlo, actualizarlo o volver a instalarlo. Todo se descarga de las páginas de sus autores
+  en GitHub. Se cambian todos los archivos o ninguno, y los de antes quedan en
+  `switch/preterna/respaldo-deluxe/`. Cierra Smash antes.
+- **Overclock**: activar o apagar el del mod. Viene **apagado**.
+- **Desinstalar**: quitar el mod. Tus otros mods de Smash se quedan.
+
+Para jugar con sus opciones, los demás también necesitan el mod, en la misma versión.
+
+### El overclock
+
+- En las partidas sube el procesador a 1785 MHz y la gráfica a 921 MHz. La RAM se queda en 1600 MHz,
+  su velocidad oficial. Calienta más y gasta más batería.
+- Usa el módulo de [Horizon OC](https://github.com/Horizon-OC/Horizon-OC), **sin** su `hoc.kip` ni su
+  `exosphere.bin`: son los que suben la RAM, que puede dañar los datos de la SD, y los que cambian el
+  arranque de la consola.
+- **Es experimental.** Si la consola da error al arrancar después de activarlo, apágala, pon la SD en
+  la PC y borra estos dos archivos:
+  - `atmosphere/contents/00FF0000636C6BFF/flags/boot2.flag`
+  - `atmosphere/contents/00FF0000BEEFB001/flags/boot2.flag`
+- Si ya tienes sys-clk, quítalo antes. Si ya tienes Horizon OC completo, Preterna no lo toca.
+
 ## Volver al modo Nintendo
 
-1. Abre **Preterna** y pulsa **Y (Volver a Nintendo)**.
+1. Abre **Preterna** y elige **Volver a Nintendo**.
    - La app borra sus archivos y devuelve los tuyos desde `switch/preterna/respaldo/`.
    - Si no tenías una lista para este modo, deja una que bloquea todos los nombres de Nintendo.
      Con Atmosphère la consola nunca habla con Nintendo, para que no la baneen. Para jugar en
@@ -74,7 +106,7 @@ Si algo no se pudo restaurar, la app lo dice y deja tu respaldo en `switch/prete
 
 ## Qué cambia exactamente
 
-Solo cuatro cosas de la SD, que Atmosphère lee al arrancar, y una más si eliges una bandera.
+Cuatro cosas de la SD, que Atmosphère lee al arrancar, y las opcionales: la bandera, Online Deluxe y su overclock.
 
 | Qué | Dónde | Para qué |
 | --- | --- | --- |
@@ -83,6 +115,9 @@ Solo cuatro cosas de la SD, que Atmosphère lee al arrancar, y una más si elige
 | Certificados | `atmosphere/exefs_patches/preterna-certificados/` | Deja que la consola acepte el servidor de Lanterna (sin esto sale 2123-0308 y "Revisar"). Es el mismo parche `disable_ca_verification` que usaban Prelude y OpenPak. **La consola deja de verificar certificados** mientras usas Atmosphère: evita jugar en redes que no conoces, como un wifi público. Tu sistema original no cambia. Vale para los sistemas 22.5.0, 23.0.x, 23.5.0 y 23.6.0. **Volver a Nintendo** lo borra. |
 | Navegador de la consola | `atmosphere/nro_patches/preterna-navegador/` | Deja que se abra la página para vincular tu cuenta (sin esto sale el error 2810-1819). **El navegador de la consola deja de verificar certificados** mientras usas Atmosphère: no escribas ahí contraseñas de otros sitios. Vale para los sistemas 22.5.0, 23.0.x, 23.5.0 y 23.6.0. **Volver a Nintendo** lo borra. |
 | Bandera (opcional) | `atmosphere/exefs_patches/preterna-bandera/` | Un parche de 119 bytes que solo se aplica a Mario Kart 8 Deluxe 4.0.1. **Volver a Nintendo** lo borra. |
+| SSBU Online Deluxe (si lo tienes) | `atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libssbusync.nro` | Cambia dentro de tu copia una dirección de servidor por la de Lanterna, para que el mod también funcione en Quickplay. Preterna lo hace sin preguntar cada vez que se abre. **Volver a Nintendo** lo deja como estaba. |
+| Instalar Online Deluxe (opcional) | `atmosphere/contents/01006A800016E000/` y `ultimate/ssbu_online_deluxe/config.toml` | Los archivos del mod. Quita también el overclock de su versión anterior (`libnx_over.nro` y el arranque de `00FF0000A11CE0FF`), como pide su autor. **Volver a Nintendo** no lo desinstala: hazlo en el menú del mod. |
+| Overclock (opcional) | `atmosphere/contents/00FF0000636C6BFF/`, `atmosphere/contents/00FF0000BEEFB001/` y `libssbu_oc_bridge.nro` | Dos módulos que arrancan con la consola y suben las velocidades en las partidas de Smash. **Volver a Nintendo** no lo quita: apágalo en el menú del mod. |
 
 - **No se descarga ni se reparte ningún archivo de Nintendo.**
   - El almacén de certificados se arma en tu consola, a partir de su propio CertStore
@@ -94,7 +129,8 @@ Solo cuatro cosas de la SD, que Atmosphère lee al arrancar, y una más si elige
 - **El almacén de certificados vale para emuMMC y sysMMC**: Atmosphère usa la misma carpeta
   `atmosphere/contents` en los dos. Lo único que hace es confiar en una CA más. La lista de
   servidores, en cambio, solo cambia el modo en el que abriste la app.
-- **Nada más se toca**: no instala sysmodules ni cambia la identidad de la consola.
+- **Nada más se toca**: no cambia la identidad de la consola, y solo instala módulos si activas el
+  overclock.
 - **Se puede tener a la vez que el de Prelude u OpenPak**: los parches de certificados son
   idénticos. Preterna solo borra los suyos.
 
@@ -134,6 +170,8 @@ cc -std=c11 -Wall -Wextra -Werror -o test_update test/test_update.c source/updat
 cc -std=c11 -Wall -Wextra -Werror -o test_bandera test/test_bandera.c source/bandera.c && ./test_bandera
 cc -std=c11 -Wall -Wextra -Werror -o test_navegador test/test_navegador.c && ./test_navegador
 cc -std=c11 -Wall -Wextra -Werror -o test_certificados test/test_certificados.c && ./test_certificados
+cc -std=c11 -Wall -Wextra -Werror -o test_deluxe test/test_deluxe.c && ./test_deluxe
+cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -o test_deluxe_mod test/test_deluxe_mod.c -lz && ./test_deluxe_mod
 ```
 
 - `test_certstore` comprueba que el editor del almacén de certificados da, byte a byte, lo mismo
@@ -142,8 +180,11 @@ cc -std=c11 -Wall -Wextra -Werror -o test_certificados test/test_certificados.c 
 - `test_update` comprueba que solo se ofrece una versión más nueva y bien escrita.
 - `test_bandera` comprueba que el parche de la bandera está bien formado para los 110 países.
 - `test_navegador` y `test_certificados` comprueban que esos parches están bien formados.
+- `test_deluxe_mod` instala, actualiza y quita el mod y su overclock en una SD inventada (la carpeta
+  `sd`, que no debe existir antes).
 - `test_hosts` comprueba que la línea que bloquea Nintendo va antes que la lista del servidor.
-- La pantalla (`source/ui.c`) solo usa SDL2, así que también compila en un PC para revisarla.
+- La pantalla (`source/ui.c`) solo usa SDL2, así que también compila en un PC para revisarla. Dibuja
+  60 veces por segundo; lo que tarda (descargas, archivos) corre en otro hilo (`work`, en `main.c`).
 - Los dibujos (`data/*.rgba`, `icon.jpg`) salen de `tools/assets.py`, que usa Edge y Pillow.
 
 ## Créditos
@@ -155,5 +196,9 @@ cc -std=c11 -Wall -Wextra -Werror -o test_certificados test/test_certificados.c 
   versiones 3.0.5 y 4.0.0. El de la 4.0.1 se hizo para Preterna.
 - Los puntos de los parches del navegador y de certificados son de
   [openpak/switch-patcher](https://github.com/openpak/switch-patcher) (licencia AGPL-3.0).
+- SSBU Online Deluxe es de [saad-script](https://github.com/saad-script/ssbu-online-deluxe); usa piezas
+  de WuBoytH, Raytwo, ultimate-research, HDR-Development, Coolsonickirby y project-ultelier. El módulo
+  del overclock es de [Horizon OC](https://github.com/Horizon-OC/Horizon-OC). Preterna no incluye nada
+  de eso: lo descarga de ahí cuando lo pides.
 - Tipografía [Inter](https://github.com/rsms/inter), con licencia SIL Open Font License 1.1
   (`Inter-LICENSE.txt`).

@@ -25,6 +25,13 @@ jobs:
         run: cc -std=c11 -Wall -Wextra -Werror -o test_navegador test/test_navegador.c && ./test_navegador
       - name: The ssl patches are well formed
         run: cc -std=c11 -Wall -Wextra -Werror -o test_certificados test/test_certificados.c && ./test_certificados
+      - name: The Online Deluxe swap is all or nothing, and can be undone
+        run: cc -std=c11 -Wall -Wextra -Werror -o test_deluxe test/test_deluxe.c && ./test_deluxe
+      - name: Online Deluxe and its overclock are installed and removed whole, or not at all
+        run: |
+          sudo apt-get install -y zlib1g-dev
+          cc -std=c11 -D_DEFAULT_SOURCE -g -fsanitize=address,undefined -Wall -Wextra -Werror -o test_deluxe_mod test/test_deluxe_mod.c -lz
+          ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 ./test_deluxe_mod
 
   build:
     needs: test
