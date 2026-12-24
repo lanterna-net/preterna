@@ -12,8 +12,7 @@ Así ya no hace falta que nadie te pase archivos para la SD.
 
 - Una Switch con **Atmosphère** (mejor en emuMMC).
 - **Tu cuenta de Lanterna.** Créala en <https://57.156.67.83/> con el código de invitación que
-  te pasa Sagaz.
-  - Hazlo **desde la misma red** (el mismo wifi) en la que está la Switch.
+  te pasa Sagaz. Puedes hacerlo desde el teléfono o la PC, con cualquier internet.
 - Los juegos en la misma versión que los de los demás: **SSBU 13.0.5** y **MK8D 4.0.1**.
 
 ## Activar el modo Lanterna
@@ -35,8 +34,12 @@ Así ya no hace falta que nadie te pase archivos para la SD.
       otra consola**.
    2. Responde: **no tengo** la consola donde está el usuario → la cuenta **sí** estaba vinculada
       → **Vincular cuenta Nintendo**.
-   3. Sale el formulario del servidor, en francés. En "E-mail ou pseudo" pon tu usuario o tu
-      correo de Lanterna y en "Mot de passe" tu contraseña.
+   3. Sale un farol con un código QR. Escanéalo con la cámara del teléfono, entra con tu
+      **correo** de Lanterna, mira que el código sea el mismo en las dos pantallas y toca
+      **Sí, es mía**. La consola entra sola.
+      - Sin teléfono: en esa misma pantalla de la consola, escribe tu usuario o tu correo de
+        Lanterna y tu contraseña.
+      - El código dura 10 minutos. Si vence, pide otro ahí mismo.
    4. Usa ese usuario nuevo para jugar.
 6. Abre el juego y entra en línea: en SSBU, **En línea → Arenas**; en MK8D, **Juego en línea**.
 
@@ -96,8 +99,8 @@ Solo tres cosas de la SD, que Atmosphère lee al arrancar, y una más si eliges 
 
 ## Si algo falla
 
-- **"No se completó" al descargar la lista**: la consola no tiene internet o el servidor no
-  conoce tu red. Entra en tu cuenta en <https://57.156.67.83/> **desde la misma red**.
+- **"No se completó" al descargar la lista**: la consola no tiene internet o el servidor está
+  apagado. Mira cómo está en <https://57.156.67.83/estado>.
 - **"Sin respuesta"**: lo mismo. El servidor no contestó a la consola.
 - **"Revisar" (la consola no acepta el certificado de Lanterna)**: reinicia y vuelve a abrir
   Preterna. Si sigue igual, en tu consola el almacén de certificados no llega al módulo ssl.
