@@ -20,7 +20,8 @@ Así ya no hace falta que nadie te pase archivos para la SD.
 1. Descarga `preterna.nro` de [Releases](../../releases/tag/latest) y cópialo en la carpeta
    `switch/` de la SD.
 2. En la consola, abre el menú de homebrew (el Álbum) y entra en **Preterna**.
-3. Pulsa **A (Cambiar a Lanterna)**. La app:
+3. Elige **Cambiar a Lanterna**: te mueves con el joystick o la cruceta, **A** elige y **B** vuelve.
+   La app:
    1. descarga la lista de servidores de Lanterna y le pone delante una línea que deja dentro de
       la consola cualquier otro nombre de Nintendo;
    2. prepara el almacén de certificados **con los de tu propia consola** y le añade la CA de
@@ -47,12 +48,12 @@ Cada vez que abres Preterna en modo Lanterna, la app le pide al módulo ssl de l
 usan los juegos) que verifique el servidor. **Listo** (verde) quiere decir que la consola lo
 acepta; **Revisar** (rojo), que no: mira [Si algo falla](#si-algo-falla).
 
-**Cambiar bandera (X)** elige el país que los demás ven junto a tu nombre en Mario Kart 8 Deluxe.
+**Cambiar bandera** elige el país que los demás ven junto a tu nombre en Mario Kart 8 Deluxe.
 No pide cuenta ni contraseña. Cierra el juego y vuelve a entrar para que se aplique; no hace falta
 reiniciar la consola. Solo funciona con la versión 4.0.1 y no cambia el país de tu cuenta.
 
-Por si ocurren cambios en el servidor, vuelve a abrir la app y pulsa **A (Actualizar
-servidores)**. La app te pregunta si reiniciar.
+Por si ocurren cambios en el servidor, vuelve a abrir la app y elige **Actualizar
+servidores**. La app te pregunta si reiniciar.
 
 ## Actualizar la app
 
@@ -69,13 +70,13 @@ Smash en línea. Con el modo Lanterna activo, Preterna te pregunta al abrirse si
 adaptado a Lanterna, para Quickplay y para arenas. Si dices **Más tarde**, no vuelve a preguntar
 hasta la siguiente versión.
 
-El botón **−** abre su menú:
+En **SSBU Online Deluxe** está su menú:
 
-- **A**: instalarlo, actualizarlo o volver a instalarlo. Todo se descarga de las páginas de sus autores
+- **Instalar**: instalarlo, actualizarlo o volver a instalarlo. Todo se descarga de las páginas de sus autores
   en GitHub. Se cambian todos los archivos o ninguno, y los de antes quedan en
   `switch/preterna/respaldo-deluxe/`. Cierra Smash antes.
-- **X**: activar o apagar el **overclock** del mod. Viene **apagado**.
-- **Y**: desinstalarlo. Tus otros mods de Smash se quedan.
+- **Overclock**: activar o apagar el del mod. Viene **apagado**.
+- **Desinstalar**: quitar el mod. Tus otros mods de Smash se quedan.
 
 Para jugar con sus opciones, los demás también necesitan el mod, en la misma versión.
 
@@ -94,7 +95,7 @@ Para jugar con sus opciones, los demás también necesitan el mod, en la misma v
 
 ## Volver al modo Nintendo
 
-1. Abre **Preterna** y pulsa **Y (Volver a Nintendo)**.
+1. Abre **Preterna** y elige **Volver a Nintendo**.
    - La app borra sus archivos y devuelve los tuyos desde `switch/preterna/respaldo/`.
    - Si no tenías una lista para este modo, deja una que bloquea todos los nombres de Nintendo.
      Con Atmosphère la consola nunca habla con Nintendo, para que no la baneen. Para jugar en
@@ -115,8 +116,8 @@ Cuatro cosas de la SD, que Atmosphère lee al arrancar, y las opcionales: la ban
 | Navegador de la consola | `atmosphere/nro_patches/preterna-navegador/` | Deja que se abra la página para vincular tu cuenta (sin esto sale el error 2810-1819). **El navegador de la consola deja de verificar certificados** mientras usas Atmosphère: no escribas ahí contraseñas de otros sitios. Vale para los sistemas 22.5.0, 23.0.x, 23.5.0 y 23.6.0. **Volver a Nintendo** lo borra. |
 | Bandera (opcional) | `atmosphere/exefs_patches/preterna-bandera/` | Un parche de 119 bytes que solo se aplica a Mario Kart 8 Deluxe 4.0.1. **Volver a Nintendo** lo borra. |
 | SSBU Online Deluxe (si lo tienes) | `atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libssbusync.nro` | Cambia dentro de tu copia una dirección de servidor por la de Lanterna, para que el mod también funcione en Quickplay. Preterna lo hace sin preguntar cada vez que se abre. **Volver a Nintendo** lo deja como estaba. |
-| Instalar Online Deluxe (opcional) | `atmosphere/contents/01006A800016E000/` y `ultimate/ssbu_online_deluxe/config.toml` | Los archivos del mod. Quita también el overclock de su versión anterior (`libnx_over.nro` y el arranque de `00FF0000A11CE0FF`), como pide su autor. **Volver a Nintendo** no lo desinstala: hazlo con el botón −. |
-| Overclock (opcional) | `atmosphere/contents/00FF0000636C6BFF/`, `atmosphere/contents/00FF0000BEEFB001/` y `libssbu_oc_bridge.nro` | Dos módulos que arrancan con la consola y suben las velocidades en las partidas de Smash. **Volver a Nintendo** no lo quita: apágalo con el botón −. |
+| Instalar Online Deluxe (opcional) | `atmosphere/contents/01006A800016E000/` y `ultimate/ssbu_online_deluxe/config.toml` | Los archivos del mod. Quita también el overclock de su versión anterior (`libnx_over.nro` y el arranque de `00FF0000A11CE0FF`), como pide su autor. **Volver a Nintendo** no lo desinstala: hazlo en el menú del mod. |
+| Overclock (opcional) | `atmosphere/contents/00FF0000636C6BFF/`, `atmosphere/contents/00FF0000BEEFB001/` y `libssbu_oc_bridge.nro` | Dos módulos que arrancan con la consola y suben las velocidades en las partidas de Smash. **Volver a Nintendo** no lo quita: apágalo en el menú del mod. |
 
 - **No se descarga ni se reparte ningún archivo de Nintendo.**
   - El almacén de certificados se arma en tu consola, a partir de su propio CertStore
@@ -182,7 +183,8 @@ cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -o test_deluxe_mod test/test
 - `test_deluxe_mod` instala, actualiza y quita el mod y su overclock en una SD inventada (la carpeta
   `sd`, que no debe existir antes).
 - `test_hosts` comprueba que la línea que bloquea Nintendo va antes que la lista del servidor.
-- La pantalla (`source/ui.c`) solo usa SDL2, así que también compila en un PC para revisarla.
+- La pantalla (`source/ui.c`) solo usa SDL2, así que también compila en un PC para revisarla. Dibuja
+  60 veces por segundo; lo que tarda (descargas, archivos) corre en otro hilo (`work`, en `main.c`).
 - Los dibujos (`data/*.rgba`, `icon.jpg`) salen de `tools/assets.py`, que usa Edge y Pillow.
 
 ## Créditos

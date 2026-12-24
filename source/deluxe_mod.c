@@ -180,7 +180,7 @@ static bool put(const char *path, const void *data, size_t len) {
     FILE *f = fopen(path, "wb");
     if (!f)
         return false;
-    bool ok = fwrite(data, 1, len, f) == len;
+    bool ok = len == 0 || fwrite(data, 1, len, f) == len;
     return fclose(f) == 0 && ok;
 }
 

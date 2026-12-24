@@ -1,5 +1,6 @@
 """Draws Preterna's pictures (the Farol logo) with Microsoft Edge and writes what the app embeds:
-data/farol_on.rgba, data/farol_off.rgba and data/marca.rgba (raw RGBA), and icon.jpg (menu icon).
+data/farol.rgba, data/llama.rgba and data/nucleo.rgba (raw RGBA: the lantern, its flame and the
+flame's heart), and icon.jpg (menu icon).
 
 Windows only. From the repo root:  python -I tools/assets.py
 """
@@ -11,22 +12,21 @@ from PIL import Image
 
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 
-MARK = """<circle cx="32" cy="7.5" r="4.5" fill="none" stroke="{line}" stroke-width="3"/>
-<path d="M24 17 L40 17 L37 12 L27 12 Z" fill="{line}"/>
-<rect x="17" y="17" width="30" height="33" rx="8" fill="#1B2140" stroke="{line}" stroke-width="3"/>
-<path d="M32 24 C36.5 29.5 40 33 40 38.5 C40 43.2 36.4 46 32 46 C27.6 46 24 43.2 24 38.5 C24 34 27.5 30 32 24 Z" fill="{flame}"/>
-<path d="M32 33 C34.2 35.6 35.6 37.4 35.6 39.8 C35.6 42 34 43.4 32 43.4 C30 43.4 28.4 42 28.4 39.8 C28.4 37.6 29.9 35.6 32 33 Z" fill="{core}"/>
-<rect x="19" y="50" width="26" height="6" rx="3" fill="{line}"/>"""
-LIT = MARK.format(line="#FFB547", flame="#FFB547", core="#FFE7B0")
-OFF = MARK.format(line="#5A6385", flame="#3A4266", core="#4A5378")
+LINES = """<circle cx="32" cy="7.5" r="4.5" fill="none" stroke="{0}" stroke-width="3"/>
+<path d="M24 17 L40 17 L37 12 L27 12 Z" fill="{0}"/>
+<rect x="17" y="17" width="30" height="33" rx="8" fill="{1}" stroke="{0}" stroke-width="3"/>
+<rect x="19" y="50" width="26" height="6" rx="3" fill="{0}"/>"""
+FLAME = """<path d="M32 24 C36.5 29.5 40 33 40 38.5 C40 43.2 36.4 46 32 46 C27.6 46 24 43.2 24 38.5 C24 34 27.5 30 32 24 Z" fill="{}"/>"""
+CORE = """<path d="M32 33 C34.2 35.6 35.6 37.4 35.6 39.8 C35.6 42 34 43.4 32 43.4 C30 43.4 28.4 42 28.4 39.8 C28.4 37.6 29.9 35.6 32 33 Z" fill="{}"/>"""
+LIT = LINES.format("#FFB547", "#1B2140") + FLAME.format("#FFB547") + CORE.format("#FFE7B0")
 GLOW = ('<defs><radialGradient id="g"><stop offset="0" stop-color="#FFB547" stop-opacity="{}"/>'
         '<stop offset="1" stop-color="#FFB547" stop-opacity="0"/></radialGradient></defs>')
 
 PICTURES = {  # name: (side in pixels, SVG viewBox, SVG body)
-    "farol_on": (168, "-34 -30 132 132",
-                 GLOW.format(0.45) + '<circle cx="32" cy="36" r="62" fill="url(#g)"/>' + LIT),
-    "farol_off": (168, "-34 -30 132 132", OFF),
-    "marca": (44, "0 0 64 64", LIT),
+    # White, one by one: the app colours them and moves the flame.
+    "farol": (320, "0 0 64 64", LINES.format("#FFF", "none")),
+    "llama": (320, "0 0 64 64", FLAME.format("#FFF")),
+    "nucleo": (320, "0 0 64 64", CORE.format("#FFF")),
     "icon": (256, "0 0 256 256",
              GLOW.format(0.35) + '<rect width="256" height="256" fill="#0E1222"/>'
              '<circle cx="128" cy="140" r="110" fill="url(#g)"/>'

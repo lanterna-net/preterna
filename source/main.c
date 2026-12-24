@@ -43,11 +43,11 @@
 #include "certstore.h"
 #include "deluxe.h"
 #include "deluxe_mod.h"
-#include "farol_off_rgba.h"
-#include "farol_on_rgba.h"
+#include "farol_rgba.h"
 #include "hosts.h"
-#include "marca_rgba.h"
+#include "llama_rgba.h"
 #include "navegador.h"
+#include "nucleo_rgba.h"
 #include "preterna.h"
 #include "regular_ttf.h"
 #include "semibold_ttf.h"
@@ -91,13 +91,62 @@ static const char *const HOSTS_NAMES[] = {"emummc.txt", "sysmmc.txt", "default.t
 static Panel panel;        // what the screen shows (ui.h)
 static char log_buf[4096]; // what the running action has said so far
 
+// What takes long runs in a thread of its own (work), so that the screen keeps moving. That thread
+// changes `panel` and says so with show(); only the main one draws, from its own copy.
+static Panel shown;
+static char shown_log[sizeof log_buf];
+static Mutex shown_lock;
+
+static void show(void) {
+    mutexLock(&shown_lock);
+    shown = panel;
+    memcpy(shown_log, log_buf, sizeof shown_log);
+    mutexUnlock(&shown_lock);
+}
+
+static void draw(void) {
+    static char text[sizeof log_buf];
+    static u64 last;
+    u64 now = armTicksToNs(armGetSystemTick());
+    mutexLock(&shown_lock);
+    Panel p = shown;
+    memcpy(text, shown_log, sizeof text);
+    mutexUnlock(&shown_lock);
+    p.log = text;
+    float seconds = last ? (now - last) / 1e9f : 0;
+    last = now;
+    ui_show(&p, seconds < 0.05f ? seconds : 0.05f); // after a pause, go on from where it was
+}
+
+static void run_job(void *job) { ((void (*)(void))job)(); }
+
+static void work(void (*job)(void)) {
+    Thread t;
+    Result rc = threadCreate(&t, run_job, (void *)job, NULL, 256 * 1024, 0x2C, 1); // another core
+    if (R_FAILED(rc))
+        rc = threadCreate(&t, run_job, (void *)job, NULL, 256 * 1024, 0x2C, -2);
+    if (R_SUCCEEDED(rc) && R_FAILED(threadStart(&t))) {
+        threadClose(&t);
+        rc = MAKERESULT(Module_Libnx, LibnxError_BadInput);
+    }
+    if (R_FAILED(rc)) {
+        job(); // the screen stands still, but it gets done
+    } else {
+        while (R_FAILED(waitSingleHandle(t.handle, 0)))
+            draw();
+        threadWaitForExit(&t);
+        threadClose(&t);
+    }
+    show();
+}
+
 static void say(const char *fmt, ...) {
     size_t n = strlen(log_buf);
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(log_buf + n, sizeof log_buf - n, fmt, ap);
     va_end(ap);
-    ui_show(&panel);
+    show();
 }
 
 static bool exists(const char *path) {
@@ -384,7 +433,7 @@ static void put_deluxe(bool lanterna) {
     if (!exists(DELUXE_FILE))
         return;
     if (!read_file(DELUXE_FILE, &b)) {
-        panel.deluxe = "no se pudo leer";
+        panel.deluxe = "No se pudo leer";
         return;
     }
     const unsigned char *to = lanterna ? ours : theirs, *from = lanterna ? theirs : ours;
@@ -396,10 +445,10 @@ static void put_deluxe(bool lanterna) {
             ok = false;
         }
         remove(ok ? DELUXE_OLD : DELUXE_TMP);
-        panel.deluxe = ok ? "listo para Quickplay" : "cierra Smash y abre Preterna otra vez";
+        panel.deluxe = ok ? DELUXE_READY : "Cierra Smash y abre Preterna otra vez";
     } else {
-        panel.deluxe = deluxe_swap(b.data, b.len, to, from) ? "listo para Quickplay"
-                                                            : "versión desconocida, solo arenas";
+        panel.deluxe = deluxe_swap(b.data, b.len, to, from) ? DELUXE_READY
+                                                            : "Versión desconocida: solo sirve en arenas";
     }
     free(b.data);
 }
@@ -510,7 +559,7 @@ static bool activate(void) {
         ok = put_patches(&changed);
     }
     if (!ok) {
-        say("FALLO\nNo se pudo escribir %s. Pulsa Y para dejar todo como estaba.\n", path);
+        say("FALLO\nNo se pudo escribir %s. Elige «Volver a Nintendo» para dejar todo como estaba.\n", path);
         goto out;
     }
     say("OK\n\nListo: modo Lanterna activado (atmosphere/hosts/%s).\n", target);
@@ -656,9 +705,9 @@ static Check check_trust(void) {
 
 static void run_check(void) {
     panel.check = CHECK_PENDING;
-    ui_show(&panel);
+    show();
     panel.check = check_trust();
-    ui_show(&panel);
+    show();
 }
 
 static void read_mode(void) {
@@ -699,7 +748,34 @@ static void set_flag(void) {
         panel.failed = true;
         say("No se pudo guardar la bandera en la SD. Revisa que tenga espacio libre.\n");
     }
-    ui_show(&panel);
+    show();
+}
+
+// The next row up or down that can be chosen, or the same one.
+static void move_row(u64 buttons, int *row, int n, bool (*can)(const Panel *, int)) {
+    int by = (buttons & HidNpadButton_AnyDown) ? 1 : (buttons & HidNpadButton_AnyUp) ? -1 : 0;
+    int to = *row + by;
+    while (to >= 0 && to < n && !can(&panel, to))
+        to += by;
+    if (by && to >= 0 && to < n) {
+        *row = to;
+        show();
+    }
+}
+
+// In a question, left and right choose a button. A on the second one is the same as B.
+static u64 answer(u64 down, u64 moved) {
+    bool no = (moved & HidNpadButton_AnyRight) ? true
+              : (moved & HidNpadButton_AnyLeft) ? false
+                                                : panel.no;
+    if (no != panel.no) {
+        panel.no = no;
+        show();
+    }
+    if (!(down & (HidNpadButton_A | HidNpadButton_B)))
+        return 0;
+    panel.no = false;
+    return (down & HidNpadButton_B) || no ? HidNpadButton_B : HidNpadButton_A;
 }
 
 static void move_pick(u64 buttons) {
@@ -712,7 +788,7 @@ static void move_pick(u64 buttons) {
     to = to < -1 ? -1 : to >= N_COUNTRIES ? N_COUNTRIES - 1 : to;
     if (to != panel.pick) {
         panel.pick = to;
-        ui_show(&panel);
+        show();
     }
 }
 
@@ -755,7 +831,7 @@ static void offer_update(const char *self) {
     if (curl_easy_perform(c) == CURLE_OK && text.data &&
         update_newer((const char *)text.data, VERSION, new_version, new_sha)) {
         panel.update = new_version;
-        ui_show(&panel);
+        show();
     }
     curl_easy_cleanup(c);
     free(text.data);
@@ -773,22 +849,27 @@ static size_t save(char *p, size_t size, size_t n, void *user) {
 }
 
 static int progress(void *user, curl_off_t total, curl_off_t now, curl_off_t ut, curl_off_t un) {
-    int *shown = user, tenth = total > 0 ? (int)(now * 10 / total) : 0;
+    const int *file = user; // which one, and of how many
     (void)ut, (void)un;
-    if (tenth != *shown) {
-        *shown = tenth;
-        snprintf(log_buf, sizeof log_buf, "Descargando de GitHub: %d %%", tenth * 10);
-        ui_show(&panel);
-    }
+    panel.progress = (file[0] + (total > 0 ? (float)now / total : 0)) / file[1];
+    show();
     return 0;
 }
 
-// Downloads next to this .nro and swaps them only once the SHA-256 matches. True: open it again.
-static bool install_update(void) {
-    char fresh[sizeof self_path], old[sizeof self_path];
+static void watch(CURL *c, int *file) {
+    curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, progress);
+    curl_easy_setopt(c, CURLOPT_XFERINFODATA, file);
+}
+
+static bool reopen; // the app was updated: close this one, the new one opens
+
+// Downloads next to this .nro and swaps them only once the SHA-256 matches.
+static void install_update(void) {
+    char fresh[sizeof self_path + 4], old[sizeof self_path + 4];
     unsigned char sha[SHA256_HASH_SIZE];
     Download d = {0};
-    int shown = -1;
+    int file[2] = {0, 1};
     bool ok = false;
     snprintf(fresh, sizeof fresh, "%s.new", self_path);
     snprintf(old, sizeof old, "%s.old", self_path);
@@ -796,16 +877,15 @@ static bool install_update(void) {
     panel.update = NULL;
     panel.failed = false;
     panel.busy = "Actualizando Preterna…";
-    ui_show(&panel);
+    say("Descargando de GitHub");
+    show();
     CURL *c = github(RELEASE "preterna.nro", 600);
     d.f = fopen(fresh, "wb");
     if (c && d.f) {
         sha256ContextCreate(&d.sha);
         curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, save);
         curl_easy_setopt(c, CURLOPT_WRITEDATA, &d);
-        curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
-        curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, progress);
-        curl_easy_setopt(c, CURLOPT_XFERINFODATA, &shown);
+        watch(c, file);
         CURLcode r = curl_easy_perform(c);
         sha256ContextGetHash(&d.sha, sha);
         if (r != CURLE_OK)
@@ -831,8 +911,10 @@ static bool install_update(void) {
     }
     remove(ok ? old : fresh);
     panel.busy = NULL;
-    if (ok && envHasNextLoad() && R_SUCCEEDED(envSetNextLoad(self_path, self_path)))
-        return true;
+    panel.progress = -1;
+    reopen = ok && envHasNextLoad() && R_SUCCEEDED(envSetNextLoad(self_path, self_path));
+    if (reopen)
+        return;
     if (ok) {
         panel.note = "Preterna actualizada";
         snprintf(log_buf, sizeof log_buf, "Sal y vuelve a abrir la app para usar la versión %s.",
@@ -841,8 +923,7 @@ static bool install_update(void) {
         panel.failed = true;
         say("Sigues con la versión " VERSION ".\n");
     }
-    ui_show(&panel);
-    return false;
+    show();
 }
 
 static unsigned char mod_sha[SHA256_HASH_SIZE]; // of the mod's latest version, if mod_tag is set
@@ -893,10 +974,10 @@ static void offer_mod(void) {
     free(no.data);
     panel.ask_mod = mod_tag[0] && !said_no &&
                     (panel.mod == MOD_OLD || (panel.mod == MOD_NONE && have_smash()));
-    ui_show(&panel);
+    show();
 }
 
-// A: switch to Lanterna (or refresh its list). Y: back to Nintendo. Then: restart now?
+// Switches to Lanterna (or refreshes its list), or back to Nintendo. Then: restart now?
 static void run(bool lanterna) {
     bool was_active = panel.active;
     log_buf[0] = 0;
@@ -906,13 +987,14 @@ static void run(bool lanterna) {
     panel.busy = !lanterna ? "Volviendo a Nintendo…"
                  : was_active ? "Actualizando los servidores…"
                               : "Cambiando a Lanterna…";
-    ui_show(&panel);
+    show();
     bool ok = lanterna ? activate() : deactivate();
     if (ok && lanterna)
         put_deluxe(true);
     if (ok && lanterna && !was_active)
         offer_mod();
     panel.busy = NULL;
+    panel.row = DO_SERVERS;
     read_mode();
     if (ok) {
         panel.done = !lanterna ? "Modo Nintendo restaurado"
@@ -922,19 +1004,23 @@ static void run(bool lanterna) {
     } else {
         panel.failed = true;
     }
-    ui_show(&panel);
+    show();
 }
+
+static void to_lanterna(void) { run(true); }
+static void to_nintendo(void) { run(false); }
 
 static void start_mod(const char *busy) {
     log_buf[0] = 0;
     panel.failed = panel.mod_menu = panel.ask_mod = panel.ask_overclock = false;
     panel.note = NULL;
     panel.busy = busy;
-    ui_show(&panel);
+    show();
 }
 
 static void end_mod(const char *error, const char *done) {
     panel.busy = NULL;
+    panel.progress = -1;
     log_buf[0] = 0;
     read_mod();
     put_deluxe(true);
@@ -946,22 +1032,25 @@ static void end_mod(const char *error, const char *done) {
         panel.done = done;
         panel.asking = true;
     }
-    ui_show(&panel);
+    show();
 }
 
 // Each "owner/repo/..." of GitHub into memory. What went wrong, or NULL.
 static const char *fetch(const char *const *files, int n, Buf *out) {
     static char error[160];
     char url[256];
+    int file[2] = {0, n};
     for (int i = 0; i < n; i++) {
         snprintf(log_buf, sizeof log_buf, "Descargando de GitHub: %d de %d", i + 1, n);
-        ui_show(&panel);
+        show();
         snprintf(url, sizeof url, "https://github.com/%s", files[i]);
         CURL *c = github(url, 300);
         CURLcode r = CURLE_FAILED_INIT;
         if (c) {
             curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, collect);
             curl_easy_setopt(c, CURLOPT_WRITEDATA, &out[i]);
+            file[0] = i;
+            watch(c, file);
             r = curl_easy_perform(c);
             curl_easy_cleanup(c);
         }
@@ -972,7 +1061,7 @@ static const char *fetch(const char *const *files, int n, Buf *out) {
         }
     }
     snprintf(log_buf, sizeof log_buf, "Copiando a la SD…");
-    ui_show(&panel);
+    show();
     return NULL;
 }
 
@@ -988,7 +1077,8 @@ static void install_mod(void) {
     end_mod(error, had ? "Online Deluxe actualizado" : "Online Deluxe instalado");
 }
 
-static void set_overclock(bool on) {
+static void switch_overclock(void) {
+    bool on = !panel.overclock;
     Buf files[N_OVERCLOCK_DOWNLOADS] = {0};
     start_mod(on ? "Activando el overclock…" : "Apagando el overclock…");
     const char *error = on ? overclock_blocked() : overclock_off();
@@ -1026,7 +1116,31 @@ static void restart_console(void) {
                  "menú de encendido.",
                  code);
     }
-    ui_show(&panel);
+    show();
+}
+
+static const char *self; // argv[0]
+
+static void start(void) {
+    if (panel.active) {
+        // Turned on by a version that did not have all the patches yet: add them now.
+        bool changed;
+        put_deluxe(true);
+        read_mod();
+        if (!put_patches(&changed)) {
+            panel.failed = true;
+            say("No se pudieron escribir los parches en la SD. Revisa que tenga espacio libre.\n");
+        }
+        run_check();
+        if (changed && !panel.failed) {
+            panel.done = "Consola preparada para Lanterna";
+            panel.asking = true;
+        }
+    }
+    offer_update(self);
+    if (panel.active && !panel.update) // a newer app asks for itself
+        offer_mod();
+    panel.wait = false;
 }
 
 int main(int argc, char **argv) {
@@ -1036,8 +1150,8 @@ int main(int argc, char **argv) {
     socketInitializeDefault();
     curl_global_init(CURL_GLOBAL_DEFAULT);
     Assets assets = {{regular_ttf, regular_ttf_size},       {semibold_ttf, semibold_ttf_size},
-                     {bold_ttf, bold_ttf_size},             {farol_on_rgba, farol_on_rgba_size},
-                     {farol_off_rgba, farol_off_rgba_size}, {marca_rgba, marca_rgba_size}};
+                     {bold_ttf, bold_ttf_size},             {farol_rgba, farol_rgba_size},
+                     {llama_rgba, llama_rgba_size},         {nucleo_rgba, nucleo_rgba_size}};
     if (!ui_init(&assets, NULL)) { // no panel: say so on the text console instead of a black screen
         ui_exit();
         consoleInit(NULL);
@@ -1054,110 +1168,104 @@ int main(int argc, char **argv) {
         return 0;
     }
     panel.log = log_buf;
+    panel.progress = -1;
+    panel.wait = true;
+    self = argc > 0 ? argv[0] : NULL;
     read_mode();
-    ui_show(&panel);
-    if (panel.active) {
-        // Turned on by a version that did not have all the patches yet: add them now.
-        bool changed;
-        put_deluxe(true);
-        if (!put_patches(&changed)) {
-            panel.failed = true;
-            say("No se pudieron escribir los parches en la SD. Revisa que tenga espacio libre.\n");
-        }
-        run_check();
-        if (changed && !panel.failed) {
-            panel.done = "Consola preparada para Lanterna";
-            panel.asking = true;
-            ui_show(&panel);
-        }
-    }
-    offer_update(argc > 0 ? argv[0] : NULL);
-    if (panel.active && !panel.update) // a newer app asks for itself
-        offer_mod();
+    show();
+    work(start);
     PadRepeater repeat;
     padRepeaterInitialize(&repeat, 20, 4);
 
-    AppletFocusState focus = appletGetFocusState();
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 down = padGetButtonsDown(&pad);
         padRepeaterUpdate(&repeat, padGetButtons(&pad) &
                                        (HidNpadButton_AnyUp | HidNpadButton_AnyDown |
                                         HidNpadButton_AnyLeft | HidNpadButton_AnyRight));
+        u64 moved = padRepeaterGetButtons(&repeat) | down; // the repeater alone misses the first press
+        if (panel.ask_mod || panel.asking || panel.update || panel.ask_overclock)
+            down = answer(down, moved);
         if (panel.ask_mod) {
             if (down & HidNpadButton_A) {
-                install_mod();
+                work(install_mod);
             } else if (down & HidNpadButton_B) {
                 panel.ask_mod = false;
                 write_file(DELUXE_NO, mod_tag, strlen(mod_tag));
-                ui_show(&panel);
+                show();
             }
         } else if (panel.asking) {
             if (down & HidNpadButton_A) {
                 restart_console();
             } else if (down & HidNpadButton_B) {
                 panel.asking = false;
-                ui_show(&panel);
+                show();
             }
         } else if (panel.update) {
             if (down & HidNpadButton_A) {
-                if (install_update())
+                work(install_update);
+                if (reopen)
                     break;
             } else if (down & HidNpadButton_B) {
                 panel.update = NULL;
-                ui_show(&panel);
+                show();
             }
         } else if (panel.ask_overclock) {
             if (down & HidNpadButton_A) {
-                set_overclock(true);
+                work(switch_overclock);
             } else if (down & HidNpadButton_B) {
                 panel.ask_overclock = false; // back to the menu
-                ui_show(&panel);
+                show();
             }
         } else if (panel.mod_menu) {
-            if (down & HidNpadButton_A) {
-                install_mod();
-            } else if ((down & HidNpadButton_X) && panel.overclock) {
-                set_overclock(false);
-            } else if ((down & HidNpadButton_X) && panel.mod == MOD_LATEST) {
+            if ((down & HidNpadButton_A) && panel.mod_row == MOD_INSTALL) {
+                work(install_mod);
+            } else if ((down & HidNpadButton_A) && panel.mod_row == MOD_REMOVE) {
+                work(uninstall_mod);
+            } else if ((down & HidNpadButton_A) && panel.overclock) {
+                work(switch_overclock);
+            } else if (down & HidNpadButton_A) {
                 panel.ask_overclock = true;
-                ui_show(&panel);
-            } else if ((down & HidNpadButton_Y) && panel.mod != MOD_NONE) {
-                uninstall_mod();
+                show();
             } else if (down & HidNpadButton_B) {
                 panel.mod_menu = false;
-                ui_show(&panel);
+                show();
+            } else {
+                move_row(moved, &panel.mod_row, N_MOD_DO, ui_can_mod);
             }
         } else if (panel.picking) {
             if (down & HidNpadButton_A) {
                 set_flag();
             } else if (down & HidNpadButton_B) {
                 panel.picking = false;
-                ui_show(&panel);
+                show();
             } else {
-                move_pick(padRepeaterGetButtons(&repeat));
+                move_pick(moved);
             }
-        } else if (down & HidNpadButton_Plus) {
+        } else if ((down & HidNpadButton_Plus) ||
+                   ((down & HidNpadButton_A) && panel.row == DO_EXIT)) {
             break;
-        } else if (!panel.busy && panel.active && (down & HidNpadButton_X)) {
+        } else if (panel.busy) { // the console is restarting
+        } else if (!(down & HidNpadButton_A)) {
+            move_row(moved, &panel.row, N_DO, ui_can);
+        } else if (panel.row == DO_FLAG) {
             panel.picking = true;
             panel.pick = panel.flag;
-            ui_show(&panel);
-        } else if (!panel.busy && panel.active && (down & HidNpadButton_Minus)) {
+            show();
+        } else if (panel.row == DO_MOD) {
             read_mod();
             panel.mod_menu = true;
-            ui_show(&panel);
-        } else if (!panel.busy && (down & HidNpadButton_A)) {
-            run(true);
-        } else if (!panel.busy && panel.active && (down & HidNpadButton_Y)) {
-            run(false);
+            panel.mod_row = MOD_INSTALL;
+            show();
+        } else {
+            work(panel.row == DO_SERVERS ? to_lanterna : to_nintendo);
         }
-        if (appletGetFocusState() != focus) { // back from HOME: draw it again
-            focus = appletGetFocusState();
-            ui_show(&panel);
-        }
-        svcSleepThread(16666667); // look at the buttons ~60 times a second
+        draw(); // waits for the screen: 60 times a second
     }
+    panel.leaving = true;
+    show();
+    for (int i = 0; i < 15; i++)
+        draw();
 
     ui_exit();
     curl_global_cleanup();
