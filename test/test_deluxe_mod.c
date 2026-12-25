@@ -87,7 +87,7 @@ static void installed(bool yes) {
 // A zip with the files stored, enough for zip_get.
 static Buf zip(int n, const char *const *names, const Buf *files) {
     Buf z = {calloc(1, 64 * 1024), 0};
-    size_t at[8], list;
+    size_t at[16], list;
     for (int i = 0; i < n; i++) {
         size_t len = strlen(names[i]);
         at[i] = z.len;
@@ -140,7 +140,17 @@ int main(int argc, char **argv) {
         Buf plain = {nro, sizeof nro}, s = {sync, sizeof sync}, text = {(unsigned char *)"x", 1};
         d[0] = zip(2, (const char *const[]){"exefs/main.npdm", "exefs/subsdk9"},
                    (Buf[]){text, text});
-        d[1] = zip(1, (const char *const[]){"a/libarcropolis.nro"}, (Buf[]){plain});
+        d[1] = zip(9,
+                   (const char *const[]){"a/libarcropolis.nro",
+                                         "ultimate/arcropolis/resources/config.json",
+                                         "ultimate/arcropolis/resources/ui/layout/menu/arcadia/arcadia/layout.arc",
+                                         "ultimate/arcropolis/resources/ui/layout/menu/arcadia/arcadia_top/layout.arc",
+                                         "ultimate/arcropolis/resources/ui/layout/menu/arcadia/arcadia_config/layout.arc",
+                                         "ultimate/arcropolis/resources/ui/layout/menu/arcadia/arcadia_loglevel/layout.arc",
+                                         "ultimate/arcropolis/resources/ui/layout/menu/arcadia/arcadia_workspace/layout.arc",
+                                         "ultimate/arcropolis/resources/ui/layout/menu/arcadia/arcadia_changelog/layout.arc",
+                                         "ultimate/arcropolis/resources/ui/message/msg_menu.xmsbt"},
+                   (Buf[]){plain, text, text, text, text, text, text, text, text});
         d[2] = d[3] = d[4] = d[5] = d[7] = plain;
         d[6] = zip(3,
                    (const char *const[]){"a/libssbusync.nro", "a/libssbu_oc_bridge.nro",

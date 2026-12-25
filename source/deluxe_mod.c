@@ -38,12 +38,25 @@ typedef struct {
     const char *in_zip, *to;
 } File;
 
+// The menus of arcropolis: without them it complains every time the game starts.
+// shortcut: a fixed list, take the whole ultimate/ folder if arcropolis renames or adds files.
+#define MENU(file)                                                                                 \
+    {1, "ultimate/arcropolis/resources/" file, "sdmc:/ultimate/arcropolis/resources/" file}
+
 // The same files as its author's own script. The last two are the overclock of 1.4.3, which 2.0.0 asks
 // to remove; without its boot2.flag the console no longer starts it.
 static const File INSTALL[] = {
     {0, "exefs/main.npdm", DELUXE_GAME "/exefs/main.npdm"},
     {0, "exefs/subsdk9", DELUXE_GAME "/exefs/subsdk9"},
     {1, "libarcropolis.nro", DELUXE_PLUGINS "/libarcropolis.nro"},
+    MENU("config.json"),
+    MENU("ui/layout/menu/arcadia/arcadia/layout.arc"),
+    MENU("ui/layout/menu/arcadia/arcadia_top/layout.arc"),
+    MENU("ui/layout/menu/arcadia/arcadia_config/layout.arc"),
+    MENU("ui/layout/menu/arcadia/arcadia_loglevel/layout.arc"),
+    MENU("ui/layout/menu/arcadia/arcadia_workspace/layout.arc"),
+    MENU("ui/layout/menu/arcadia/arcadia_changelog/layout.arc"),
+    MENU("ui/message/msg_menu.xmsbt"),
     {2, NULL, DELUXE_PLUGINS "/libnro_hook.nro"},
     {3, NULL, DELUXE_PLUGINS "/libsmashline_plugin.nro"},
     {4, NULL, DELUXE_PLUGINS "/libimgui_smash.nro"},
@@ -77,7 +90,7 @@ static const File NO_OVERCLOCK[] = {
     {AWAY, NULL, BRIDGE},
 };
 #define COUNT(a) ((int)(sizeof a / sizeof *a))
-#define MAX_FILES 16
+#define MAX_FILES 24
 
 // "key": "value", with or without the space. NULL if it is not there.
 static const char *json_value(const char *json, const char *key) {
